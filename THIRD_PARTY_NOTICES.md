@@ -62,6 +62,10 @@ Notable ones include [wry](https://github.com/tauri-apps/wry) (Apache-2.0/MIT),
   makes a new OpenGL context current before loading OpenGL on Windows. The modified
   source is in this repository at `vendor/servo-paint-api/`, with
   the change described in its `PATCH.md`.
+- [surfman](https://github.com/servo/surfman) 0.13.0 (MIT OR Apache-2.0 OR MPL-2.0) is
+  also modified, in one line of `src/wgl/context.rs`: its temporary OpenGL setup
+  window is created hidden. The modified source is at `vendor/surfman/`, described in
+  its `PATCH.md`.
 
 ## Microsoft ConPTY
 

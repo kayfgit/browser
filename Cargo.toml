@@ -77,3 +77,5 @@ lto = "thin"
 
 [patch.crates-io]
 servo-paint-api = { path = "vendor/servo-paint-api" }
+# Creates its WGL bootstrap window hidden (vendor/surfman/PATCH.md).
+surfman = { path = "vendor/surfman" }
