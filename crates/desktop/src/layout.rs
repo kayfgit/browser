@@ -31,6 +31,12 @@ impl TabId {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         TabId(NEXT.fetch_add(1, Ordering::Relaxed))
     }
+
+    /// A fixed id for tests.
+    #[cfg(test)]
+    pub(crate) fn test(n: u64) -> Self {
+        TabId(n)
+    }
 }
 
 /// The tab strip's pane trees and the focused tab, with [`TabId`]s at the leaves.

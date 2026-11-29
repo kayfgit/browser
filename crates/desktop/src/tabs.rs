@@ -1573,6 +1573,8 @@ impl App {
         self.background_webview_visible = panes.iter().any(|(t, _)| {
             Some(*t) != active && self.tabs.get(*t).is_some_and(|tab| tab.webview().is_some())
         });
+        // Start the sleep clock of each tab that just left the screen; wake the ones back.
+        self.track_tab_sleep();
         self.window.request_redraw();
     }
 

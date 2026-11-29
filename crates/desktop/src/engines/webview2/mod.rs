@@ -695,6 +695,12 @@ impl EngineView for WebView2View {
     fn set_visible(&self, visible: bool) -> EngineResult {
         self.inner.set_visible(visible).map_err(|e| e.to_string())
     }
+    fn suspend(&self) -> EngineResult {
+        suspension::suspend(&self.inner)
+    }
+    fn wake(&self) -> EngineResult {
+        suspension::wake(&self.inner)
+    }
     fn zoom(&self, factor: f64) -> EngineResult {
         self.inner.zoom(factor).map_err(|e| e.to_string())
     }

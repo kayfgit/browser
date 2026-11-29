@@ -80,6 +80,7 @@ mod schemes;
 mod scripts;
 mod session;
 mod shellkeys;
+mod sleep;
 mod status;
 mod tabs;
 mod term;
@@ -390,6 +391,7 @@ fn main() -> Result<()> {
         installing_scheme: None,
         term_last_find: None,
         frozen: false,
+        sleep_clock: Default::default(),
         hud_hidden: false,
         button_hover: None,
         tab_hover: None,

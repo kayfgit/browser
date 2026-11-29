@@ -43,6 +43,8 @@ const SETTING_KEYS: &[&str] = &[
     "tabs.lazy_load",
     "tabs.speaker",
     "tabs.hover_buttons",
+    "tabs.sleep",
+    "tabs.unload",
     "term.mouse_reporting",
     "term.text_styles",
     "term.cursor_shape",

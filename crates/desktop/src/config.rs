@@ -111,6 +111,20 @@ pub(crate) struct TabsConfig {
     /// Hovering a tab widens it and shows its close and mute buttons.
     #[serde(default)]
     pub(crate) hover_buttons: Option<bool>,
+    /// Tabs off screen for a while go to sleep (see [`crate::sleep`]).
+    #[serde(default)]
+    pub(crate) sleep: Option<bool>,
+    /// Tabs off screen much longer are unloaded, and reload when shown.
+    #[serde(default)]
+    pub(crate) unload: Option<bool>,
+    /// Minutes off screen before a tab sleeps; unset is
+    /// [`DEFAULT_SLEEP_MINS`](crate::sleep::DEFAULT_SLEEP_MINS).
+    #[serde(default)]
+    pub(crate) sleep_after: Option<u32>,
+    /// Minutes off screen before a tab is unloaded; unset is
+    /// [`DEFAULT_UNLOAD_MINS`](crate::sleep::DEFAULT_UNLOAD_MINS).
+    #[serde(default)]
+    pub(crate) unload_after: Option<u32>,
 }
 
 /// One on/off setting: its `key` (`table.field`, as written in `config.toml`), its
@@ -138,6 +152,16 @@ pub(crate) const SETTINGS: &[Setting] = &[
         key: "tabs.hover_buttons",
         default: true,
         desc: "hovering a tab widens it and shows its close and mute buttons",
+    },
+    Setting {
+        key: "tabs.sleep",
+        default: true,
+        desc: "tabs you haven't looked at for 5 minutes go to sleep (scripts stop, memory freed) and wake exactly as they were; tabs playing sound stay awake ([tabs] sleep_after = minutes)",
+    },
+    Setting {
+        key: "tabs.unload",
+        default: true,
+        desc: "tabs you haven't looked at for 2 hours are unloaded and reload when you go back to them; never private tabs or tabs playing sound ([tabs] unload_after = minutes)",
     },
     Setting {
         key: "term.mouse_reporting",
@@ -225,6 +249,8 @@ impl Config {
             "tabs.lazy_load" => self.tabs.lazy_load,
             "tabs.speaker" => self.tabs.speaker,
             "tabs.hover_buttons" => self.tabs.hover_buttons,
+            "tabs.sleep" => self.tabs.sleep,
+            "tabs.unload" => self.tabs.unload,
             "term.mouse_reporting" => self.term.mouse_reporting,
             "term.text_styles" => self.term.text_styles,
             "term.cursor_shape" => self.term.cursor_shape,
@@ -247,6 +273,8 @@ impl Config {
             "tabs.lazy_load" => &mut self.tabs.lazy_load,
             "tabs.speaker" => &mut self.tabs.speaker,
             "tabs.hover_buttons" => &mut self.tabs.hover_buttons,
+            "tabs.sleep" => &mut self.tabs.sleep,
+            "tabs.unload" => &mut self.tabs.unload,
             "term.mouse_reporting" => &mut self.term.mouse_reporting,
             "term.text_styles" => &mut self.term.text_styles,
             "term.cursor_shape" => &mut self.term.cursor_shape,
