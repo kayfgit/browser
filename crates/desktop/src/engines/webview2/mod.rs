@@ -161,6 +161,7 @@ fn build_view(
     let load_state = page.clone();
     let ipc_proxy = proxy.clone();
     let load_proxy = proxy.clone();
+    let view_id = identity.id;
     let nav_proxy = proxy.clone();
     // Shared with the App so `:ads` toggles the native redirect guard live.
     let adblock_on = opts.adblock_on.clone();
@@ -299,9 +300,20 @@ fn build_view(
         // navigation committed and content is arriving — this catches link clicks and
         // in-page navigations, which the shell never sees), `Finished` is
         // NavigationCompleted, which fires whether the page loaded or failed.
-        .with_on_page_load_handler(move |event, _url| match event {
+        .with_on_page_load_handler(move |event, url| match event {
             PageLoadEvent::Started => {
                 load_state.begin_load();
+                // Every new document, reloads included (the shell's own `[nav]` line
+                // only sees address changes), so a page that reloads by itself — after
+                // a minimize, say — shows up in the log with its time.
+                crate::journal::log(
+                    "load",
+                    if private {
+                        format!("view {view_id:?} (private) loading a page")
+                    } else {
+                        format!("view {view_id:?} loading {url}")
+                    },
+                );
                 // The new document seeded its blocker flag from the value baked in at
                 // webview-build time; correct it to the shell's live state. See
                 // [`UserEvent::SyncAdblock`].
