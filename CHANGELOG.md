@@ -2,6 +2,12 @@
 
 ## [0.18.0](https://github.com/kayfgit/browser/compare/v0.17.0...v0.18.0) (2026-11-29)
 
+**TL;DR**
+- Tabs you haven't looked at for 5 minutes go to sleep and give memory back, and after 2 hours they're unloaded (they reload when you go back). The page you're looking at never sleeps.
+- The download is much smaller: it now ships only Microsoft's built-in engine (WebView2). Servo is an optional extra, and Trident (Internet Explorer) is off until you switch it on. A short page asks which ones you want the first time you start this version; `:engine pick` brings it back any time.
+- Servo now runs as a separate program, so if it crashes only its tabs are affected, and the window that used to flash when Servo started is gone.
+- Downloads of updates and engines show their progress in the status bar, then a green ✓ or a red ✗ with the reason. A new setting (off by default) lets pages slow down while the browser is minimized.
+
 
 ### Features
 
