@@ -48,6 +48,7 @@ const SETTING_KEYS: &[&str] = &[
     "tabs.hide_when_minimized",
     "engines.trident",
     "engines.picker_on_launch",
+    "network.parallel_downloads",
     "term.mouse_reporting",
     "term.text_styles",
     "term.cursor_shape",

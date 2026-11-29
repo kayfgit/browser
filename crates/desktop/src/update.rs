@@ -123,8 +123,14 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// The client for GitHub (release feed, installers, engine packages).
+///
+/// HTTP/1.1 only: over HTTP/2 every request shares one connection, and a split
+/// download (`progress::download`) is only faster because each piece gets a
+/// connection of its own.
 pub(crate) fn client(timeout_secs: u64) -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
+        .http1_only()
         .timeout(std::time::Duration::from_secs(timeout_secs))
         .user_agent(concat!("browser/", env!("CARGO_PKG_VERSION"))) // GitHub requires one
         .build()
@@ -143,10 +149,11 @@ fn fetch_latest() -> Result<Release, String> {
 
 /// Download `release`'s installer into the temp folder and check its SHA-256. With
 /// `progress`, the status bar follows the download (`:update install`); background
-/// downloads stay quiet.
+/// downloads stay quiet. `connections`: see [`crate::progress::download`].
 fn download(
     release: &Release,
     progress: Option<&tao::event_loop::EventLoopProxy<UserEvent>>,
+    connections: usize,
 ) -> Result<Staged, String> {
     let c = client(600)?;
     let get = |url: &str| {
@@ -164,10 +171,12 @@ fn download(
             &release.msi_url,
             "update",
             &format!("update {}", release.version),
+            connections,
             proxy,
         )
         .map_err(|e| e.to_string())?,
-        None => get(&release.msi_url)?.to_vec(),
+        None => crate::progress::download(&c, &release.msi_url, connections, &mut |_, _| {})
+            .map_err(|e| e.to_string())?,
     };
     if sha256_hex(&msi) != expected {
         return Err(
@@ -525,8 +534,9 @@ impl App {
             ),
         );
         let proxy = self.proxy.clone();
+        let connections = crate::progress::connections(&self.config);
         std::thread::spawn(move || {
-            let result = download(&release, now.then_some(&proxy));
+            let result = download(&release, now.then_some(&proxy), connections);
             let _ = proxy.send_event(UserEvent::UpdateDownloaded { result, now });
         });
     }
@@ -564,10 +574,11 @@ impl App {
         );
         let proxy = self.proxy.clone();
         let current = current_version();
+        let connections = crate::progress::connections(&self.config);
         std::thread::spawn(move || {
             let result = fetch_latest().and_then(|r| {
                 if is_newer(&r.version, &current) {
-                    download(&r, Some(&proxy))
+                    download(&r, Some(&proxy), connections)
                 } else {
                     Err(format!("browser {current} is already the latest version"))
                 }
@@ -877,7 +888,8 @@ mod tests {
     #[ignore = "downloads the latest release from GitHub"]
     fn the_latest_release_downloads_and_verifies() {
         let release = fetch_latest().expect("GitHub answers");
-        let staged = download(&release, None).expect("the installer matches its checksum");
+        let staged = download(&release, None, crate::progress::CONNECTIONS)
+            .expect("the installer matches its checksum");
         assert!(std::fs::metadata(&staged.msi).unwrap().len() > 1_000_000);
         std::fs::remove_file(staged.msi).unwrap();
     }
