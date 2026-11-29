@@ -125,6 +125,9 @@ pub(crate) struct TabsConfig {
     /// [`DEFAULT_UNLOAD_MINS`](crate::sleep::DEFAULT_UNLOAD_MINS).
     #[serde(default)]
     pub(crate) unload_after: Option<u32>,
+    /// Pages are told they're hidden while the browser is minimized.
+    #[serde(default)]
+    pub(crate) hide_when_minimized: Option<bool>,
 }
 
 /// One on/off setting: its `key` (`table.field`, as written in `config.toml`), its
@@ -162,6 +165,11 @@ pub(crate) const SETTINGS: &[Setting] = &[
         key: "tabs.unload",
         default: true,
         desc: "tabs you haven't looked at for 2 hours are unloaded and reload when you go back to them; never private tabs or tabs playing sound ([tabs] unload_after = minutes)",
+    },
+    Setting {
+        key: "tabs.hide_when_minimized",
+        default: false,
+        desc: "while the browser is minimized, pages are told they're hidden (like Chrome), so they slow their timers and animations and stop drawing; some sites refresh when you come back",
     },
     Setting {
         key: "term.mouse_reporting",
@@ -251,6 +259,7 @@ impl Config {
             "tabs.hover_buttons" => self.tabs.hover_buttons,
             "tabs.sleep" => self.tabs.sleep,
             "tabs.unload" => self.tabs.unload,
+            "tabs.hide_when_minimized" => self.tabs.hide_when_minimized,
             "term.mouse_reporting" => self.term.mouse_reporting,
             "term.text_styles" => self.term.text_styles,
             "term.cursor_shape" => self.term.cursor_shape,
@@ -275,6 +284,7 @@ impl Config {
             "tabs.hover_buttons" => &mut self.tabs.hover_buttons,
             "tabs.sleep" => &mut self.tabs.sleep,
             "tabs.unload" => &mut self.tabs.unload,
+            "tabs.hide_when_minimized" => &mut self.tabs.hide_when_minimized,
             "term.mouse_reporting" => &mut self.term.mouse_reporting,
             "term.text_styles" => &mut self.term.text_styles,
             "term.cursor_shape" => &mut self.term.cursor_shape,

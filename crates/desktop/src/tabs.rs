@@ -1528,11 +1528,18 @@ impl App {
         let (panes, _) = self.pane_layout();
         let active = self.active;
         let split = self.is_split();
+        let hide_all = hide_every_page(
+            self.frozen,
+            self.config.setting("tabs.hide_when_minimized"),
+            self.window.is_minimized(),
+        );
         for (i, tab) in self.tabs.iter().enumerate() {
             let Some(wv) = tab.webview() else { continue };
             // Frozen: every web tab stays hidden (and suspended) regardless of layout,
             // so switching tabs can't un-hide one. `:unfreeze` clears the flag.
-            if self.frozen {
+            // Minimized with `tabs.hide_when_minimized`: hidden too, so the engine
+            // tells the pages (like Chrome); restoring the window runs this again.
+            if hide_all {
                 let _ = wv.set_visible(false);
                 continue;
             }
@@ -2430,6 +2437,34 @@ mod tests {
         assert_eq!(
             download_name("https://x.test/path/evil.exe", Path::new("")),
             "evil.exe"
+        );
+    }
+}
+
+/// Whether every web page is hidden regardless of the layout: while frozen, or while
+/// the window is minimized and `tabs.hide_when_minimized` is on.
+fn hide_every_page(frozen: bool, hide_when_minimized: bool, minimized: bool) -> bool {
+    frozen || (hide_when_minimized && minimized)
+}
+
+#[cfg(test)]
+mod hide_tests {
+    use super::hide_every_page;
+
+    #[test]
+    fn minimizing_hides_pages_only_with_the_setting_on() {
+        assert!(
+            !hide_every_page(false, false, true),
+            "off by default: pages stay visible"
+        );
+        assert!(hide_every_page(false, true, true));
+        assert!(
+            !hide_every_page(false, true, false),
+            "restored: shown again"
+        );
+        assert!(
+            hide_every_page(true, false, false),
+            "frozen hides everything"
         );
     }
 }
