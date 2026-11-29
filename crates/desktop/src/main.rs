@@ -400,6 +400,7 @@ fn main() -> Result<()> {
         frozen: false,
         sleep_clock: Default::default(),
         transfers: Default::default(),
+        engine_picks: Vec::new(),
         hud_hidden: false,
         button_hover: None,
         tab_hover: None,
@@ -461,6 +462,9 @@ fn main() -> Result<()> {
         }
         app.check_for_update_at_launch();
         update::start_periodic_checks(app.proxy.clone());
+        // Once: let the user choose the optional engines.
+        #[cfg(windows)]
+        app.engine_picker_on_launch();
     }
     // A previous `:update install` leaves its installer in the temp folder.
     if !is_test {

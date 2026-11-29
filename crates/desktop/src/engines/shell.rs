@@ -36,6 +36,8 @@ impl App {
                 ));
             }
             #[cfg(windows)]
+            ["pick"] => self.open_engine_picker(),
+            #[cfg(windows)]
             ["install", name] => self.install_engine(name),
             #[cfg(windows)]
             ["remove", name] => self.remove_engine(name),
@@ -52,7 +54,7 @@ impl App {
             },
             [name] => self.switch_engine(name),
             _ => self.set_error(
-                "usage: :engine [<provider> | default <provider> | install <name> | remove <name>]",
+                "usage: :engine [<provider> | default <provider> | pick | install <name> | remove <name>]",
             ),
         }
     }
@@ -86,7 +88,7 @@ impl App {
         lines.extend([
             String::new(),
             "Only providers listed above can be selected. Gecko is not installed.".into(),
-            ":engine install <name> / :engine remove <name> adds or removes an optional engine."
+            ":engine pick chooses the optional engines; :engine install <name> / :engine remove <name> adds or removes one."
                 .into(),
             ":engine blink selects the installed Blink provider (currently webview2).".into(),
             ":engine default <provider> changes new tabs; :engine <provider> reopens this pane."

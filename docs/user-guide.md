@@ -345,6 +345,7 @@ the `[tabs]` and `[term]` tables of `config.toml` (`:theme` opens it), and `:ai`
 | `tabs.sleep` | on | Tabs off screen for 5 minutes (`[tabs] sleep_after`) go to sleep, and wake exactly as they were. |
 | `tabs.hide_when_minimized` | off | While the browser is minimized, pages are told they're hidden (like Chrome), so they slow down and stop drawing. Some sites refresh when you come back. |
 | `engines.trident` | off | Trident (Internet Explorer 11) can open pages (`:engine install trident` / `remove trident` flip it). |
+| `engines.picker_on_launch` | on | The engine picker opens once on the first launch that has it (`:engine pick` opens it any time). |
 | `tabs.unload` | on | Tabs off screen for 2 hours (`[tabs] unload_after`) are unloaded, and reload when you go back to them. |
 | `term.mouse_reporting` | on | Terminal programs that use the mouse get clicks, drags and the wheel (`Shift`+drag still selects). |
 | `term.text_styles` | on | Terminals draw bold, italic, dim, underlined and struck-through text. |
@@ -488,6 +489,10 @@ The other two are optional:
 - **Trident**, Internet Explorer 11's engine for testing old sites, is built into
   Windows, so there's nothing to download. It's off until you switch it on.
 
+- The first time you start a browser that has it, a short page asks which of the
+  two you want, all unticked: Enter ticks or unticks a row, and Enter on *Apply*
+  installs the ticked ones (and removes unticked ones you had). `:engine pick` opens it
+  again any time; the `engines.picker_on_launch` setting turns off the first-launch one.
 - `:engine install servo` downloads Servo for your version of the browser, checks it,
   and unpacks it into `%LOCALAPPDATA%\browser\data\engines`. `:engine remove servo`
   deletes it (close or switch its tabs first).

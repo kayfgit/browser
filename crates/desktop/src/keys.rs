@@ -464,6 +464,8 @@ impl App {
             Key::Enter => match self.active_url() {
                 Some("browser://aihist") => self.open_ai_history_entry(),
                 Some("browser://extensions") => self.toggle_extension_entry(),
+                #[cfg(windows)]
+                Some(crate::engines::picker::URL) => self.engine_picker_enter(),
                 Some("browser://profiles") => self.switch_to_profile_entry(),
                 Some("browser://saved") => self.open_saved_entry(self.modifiers.shift_key()),
                 Some("browser://buttons") => self.buttons_page_enter(),

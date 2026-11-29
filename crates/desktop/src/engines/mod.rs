@@ -3,6 +3,8 @@ mod events;
 #[cfg(windows)]
 pub(crate) mod packages;
 #[cfg(windows)]
+pub(crate) mod picker;
+#[cfg(windows)]
 pub(crate) mod remote;
 #[cfg(all(windows, feature = "servo-engine"))]
 pub(crate) mod servo;
