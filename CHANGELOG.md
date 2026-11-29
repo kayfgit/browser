@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.18.0](https://github.com/kayfgit/browser/compare/v0.17.0...v0.18.0) (2026-11-29)
+
+
+### Features
+
+* an engine picker on first launch, and :engine pick ([#102](https://github.com/kayfgit/browser/issues/102)) ([eb5ea03](https://github.com/kayfgit/browser/commit/eb5ea035e0ad86e485e374c1e3a51a44418b753a))
+* put background tabs to sleep, and unload them after a long while ([#95](https://github.com/kayfgit/browser/issues/95)) ([b692bd5](https://github.com/kayfgit/browser/commit/b692bd5198b3654bd498a3387bdbb677b9189dd4))
+* run Servo in its own process ([#99](https://github.com/kayfgit/browser/issues/99)) ([ab95593](https://github.com/kayfgit/browser/commit/ab95593586e7a5b324fb6ad91913ddb2b73312b1))
+* setting to tell pages they're hidden while the browser is minimized ([#96](https://github.com/kayfgit/browser/issues/96)) ([d7fe99f](https://github.com/kayfgit/browser/commit/d7fe99fa4180eac09010db4e287e4ff4b9e75946))
+* ship WebView2 only, with Servo as an optional download ([#100](https://github.com/kayfgit/browser/issues/100)) ([d5b5069](https://github.com/kayfgit/browser/commit/d5b5069a1fc337d60137224ab655bc74f24f9375))
+
+
+### Bug Fixes
+
+* stop a window flashing when Servo starts ([#101](https://github.com/kayfgit/browser/issues/101)) ([f731a5c](https://github.com/kayfgit/browser/commit/f731a5c83079646725ffa15ce1e2f7a946b4a4b9))
+* update uBlock Origin Lite to 2026.1122.1948 ([#84](https://github.com/kayfgit/browser/issues/84)) ([ab56408](https://github.com/kayfgit/browser/commit/ab564087f8b92c961804957b74e9961cc3c7c892))
+
 ## [0.17.0](https://github.com/kayfgit/browser/compare/v0.16.0...v0.17.0) (2026-11-26)
 
 **TL;DR**
