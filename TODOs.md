@@ -27,13 +27,14 @@ general:
 issues:
 [?/-] - rare "not responding" that i cant replicate
 [?/-] - rare cases where the mouse goes behind the browser? and i have to alt tab to make it go in front? no idea
+[] - the browser commands (pressing :, hjkl, etc) does nothing after alt tabbing back into the browser, i have to click somewhere inside the browser to be able to use it normally.
+[] - for some reason i cant hold keys on vim while on the terminal? like holding hjkl does nothing, neither does backspace
 
 feats:
 [] - add a way for users to freely install extensions
-[x] - should have an icon or animation or something for a tab that is playing audio, anything just to show feedback.
-[x] - when opening the browser, a tab should only load when the user has it selected, currently when opening up the browser all tabs load at once.
-[x] - hovering the tabs should expand them and show close/mute buttons (including a :mutetab command for muting a specific tab)
-[x] - pressing alt+tab really quickly into the browser while on the terminal sends a "tab" button to the browser. (what i mean is if the browser has a terminal open, but im not on the browser, so for example i have discord open, and from discord i quickly alt+tab into the browser, then the "tab" gets sent to the terminal)
+[] - if im in passthrough mode and try to leave with ctrl+s, it immediately swaps to scroll hint mode. shouldnt do that.
+[] - allow values on :resize and :move, something like ":resize 30x20" or ":resize 30 20"
+[] - maybe allow multiple detached windows, for example i could :detach a page and it would detach itself from the main browser, and :attach would attach it again. it would allow having multiple little terminal windows anywhere the users want (i sure would like that)
 
 maybes:
 [~] - allow :ai to completely customize the browser, for example "the commandbar is too small, make it 25% taller and change the background color to green" or "change X keybind to Y"
