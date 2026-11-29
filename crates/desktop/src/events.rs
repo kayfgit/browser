@@ -92,6 +92,8 @@ fn on_timer(app: &mut App) {
     // A transient status flash (e.g. a finished background `:ai`) times out.
     app.expire_status_flash();
     app.expire_staged_note();
+    // Background tabs that have been off screen long enough sleep or unload.
+    app.sleep_idle_tabs();
     // Advance the tab strip's loading sweep. Mode-independent: a page can
     // load while you're typing a command or in passthrough.
     if app.any_tab_loading() {
@@ -858,6 +860,14 @@ fn schedule_wakeup(app: &App, control_flow: &mut ControlFlow, servo_smoke: bool)
         .into_iter()
         .flatten()
         {
+            let next = match *control_flow {
+                ControlFlow::WaitUntil(t) => t.min(deadline),
+                _ => deadline,
+            };
+            *control_flow = ControlFlow::WaitUntil(next);
+        }
+        // The next background tab due to sleep or unload.
+        if let Some(deadline) = app.next_sleep_check() {
             let next = match *control_flow {
                 ControlFlow::WaitUntil(t) => t.min(deadline),
                 _ => deadline,

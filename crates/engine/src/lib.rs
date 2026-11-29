@@ -194,6 +194,16 @@ pub trait EngineView {
     fn set_muted(&self, _muted: bool) -> EngineResult {
         Err("this engine can't mute a single page".into())
     }
+    /// Put this hidden page to sleep: stop its scripts and timers and let the engine
+    /// drop what memory it can, keeping the page exactly as it is. Engines that can't
+    /// do this leave the page running.
+    fn suspend(&self) -> EngineResult {
+        Ok(())
+    }
+    /// Undo [`suspend`](Self::suspend) for a page that's back on screen.
+    fn wake(&self) -> EngineResult {
+        Ok(())
+    }
 
     // Optional services are queried explicitly, rather than successful no-ops.
     // Runtime versions can still reject an operation even if its service exists.

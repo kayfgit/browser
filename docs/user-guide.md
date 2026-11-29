@@ -327,6 +327,7 @@ Other protections and toggles:
 - `:clear history|cookies|cache|all [15m|1h|24h|7d|all]` erases browsing data.
 - `:mute`, `:css`, `:video` and `:scrollbar` toggle muting, page styles, video players and scrollbars live, without a reload.
 - A tab playing sound shows a speaker at the end of its entry in the tab strip; a muted tab shows it crossed out. `:mutetab` (`:mt`) mutes or unmutes the current tab, and `:mutetab 3` the third one. Muting a split tab mutes every page in it, and a muted tab stays muted when you open another page in it.
+- **Sleeping tabs.** A web tab you haven't had on screen for 5 minutes goes to sleep: its scripts and timers stop and the engine frees what memory it can. Going back to it wakes it exactly as you left it, with no reload. After 2 hours off screen it's unloaded instead: its page process exits (the biggest saving), and it reloads from its address when you go back to it. The page you're looking at never sleeps, even with the browser minimized or behind other windows, and neither does a tab in another pane of a split. Tabs playing sound stay awake, and private tabs only sleep, never unload. The times are `sleep_after` and `unload_after` (minutes) in the `[tabs]` table of `config.toml`.
 - Hovering a tab (in the strip or the sidebar) widens it to show its whole name, with a close button and, for a tab playing sound, a mute button. The close button closes the whole tab, every pane in it; `U` brings it back.
 
 **Settings.** Each of these behaviours can be switched off. `:set` lists them with
@@ -341,6 +342,8 @@ the `[tabs]` and `[term]` tables of `config.toml` (`:theme` opens it), and `:ai`
 | `tabs.lazy_load` | on | Restored tabs load only when first shown; off loads every tab at launch. |
 | `tabs.speaker` | on | A speaker on tabs playing sound, crossed out while muted. |
 | `tabs.hover_buttons` | on | Hovering a tab widens it and shows its close and mute buttons. |
+| `tabs.sleep` | on | Tabs off screen for 5 minutes (`[tabs] sleep_after`) go to sleep, and wake exactly as they were. |
+| `tabs.unload` | on | Tabs off screen for 2 hours (`[tabs] unload_after`) are unloaded, and reload when you go back to them. |
 | `term.mouse_reporting` | on | Terminal programs that use the mouse get clicks, drags and the wheel (`Shift`+drag still selects). |
 | `term.text_styles` | on | Terminals draw bold, italic, dim, underlined and struck-through text. |
 | `term.cursor_shape` | on | The terminal cursor takes the shape programs ask for and turns hollow without the keyboard; off is always a solid block. |
@@ -413,7 +416,8 @@ and a timestamp:
 While the browser is in early development it keeps a **very detailed log** of every
 launch, so a crash, a freeze or a lost session can be traced afterwards, by you or by an
 AI reading the file. It records nearly everything: the launch (version, arguments,
-profile), every command, the addresses tabs open and navigate to, every session save and
+profile), every command, the addresses tabs open and navigate to, every page load
+(reloads included), tabs going to sleep, waking and unloading, every session save and
 load (with the file and the number of tabs), profile switches, mode changes, clicks, the
 browser's own keys, every message, warning and error, update steps, engine failures, and
 crashes: a Rust panic with its backtrace, or a native crash with a minidump (`.dmp`)
