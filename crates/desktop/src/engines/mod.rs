@@ -1,5 +1,7 @@
 //! Adapter entry points. The shell only stores browser_engine trait objects.
 mod events;
+#[cfg(windows)]
+pub(crate) mod remote;
 #[cfg(all(windows, feature = "servo-engine"))]
 pub(crate) mod servo;
 mod shell;

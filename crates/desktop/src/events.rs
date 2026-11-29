@@ -424,7 +424,7 @@ fn on_user_event(app: &mut App, event: UserEvent, control_flow: &mut ControlFlow
         #[cfg(all(windows, feature = "servo-engine"))]
         UserEvent::Servo(_) => {}
         #[cfg(windows)]
-        UserEvent::Trident(event) => engines::trident::on_event(app, event),
+        UserEvent::Remote(event) => engines::remote::on_event(app, event),
         UserEvent::ExitToNormal => app.exit_to_normal(),
         UserEvent::InsertEscape => {
             let proxy = app.proxy.clone();

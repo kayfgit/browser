@@ -66,7 +66,7 @@ use windows::{
     },
 };
 
-use super::protocol::{self, Command, Event};
+use crate::engines::remote::protocol::{self, Command, Envelope, Event, Surface};
 
 /// `WM_APP + 1`: commands are waiting in the queue.
 const WM_COMMANDS: u32 = WM_APP + 1;
@@ -157,17 +157,22 @@ pub(crate) struct DocHostUiInfo {
     host_ns: PWSTR,
 }
 
+/// Commands from the browser, with the page each is for, waiting for the UI thread.
+type Commands = Arc<Mutex<VecDeque<(Option<u64>, Command)>>>;
+
 /// The helper's state, shared by its window procedure and COM objects (one thread).
 struct Host {
     hwnd: HWND,
     browser: RefCell<Option<IWebBrowser2>>,
-    /// Scripts for every top-level document (`Command::Init`).
+    /// Scripts for every top-level document (from `Command::Open`).
     init: RefCell<String>,
+    /// The number the browser gave this helper's page (`Command::Open`).
+    view: Cell<Option<u64>>,
     back: Cell<bool>,
     forward: Cell<bool>,
     /// The page zoom in percent, to turn CSS pixels into window pixels.
     zoom: Cell<i32>,
-    commands: Arc<Mutex<VecDeque<Command>>>,
+    commands: Commands,
 }
 
 thread_local! {
@@ -175,9 +180,14 @@ thread_local! {
 }
 
 impl Host {
+    /// Tell the browser about this helper's page.
     fn emit(&self, event: &Event) {
+        let envelope = Envelope {
+            view: self.view.get(),
+            body: event.clone(),
+        };
         let mut out = std::io::stdout().lock();
-        let _ = out.write_all(protocol::encode(event).as_bytes());
+        let _ = out.write_all(protocol::encode(&envelope).as_bytes());
         let _ = out.flush();
     }
 
@@ -205,9 +215,16 @@ impl Host {
             .collect();
         let result = unsafe {
             match command {
-                Command::Init { script } => {
-                    *self.init.borrow_mut() = script;
-                    Ok(())
+                // One page per helper: the first `open` is it.
+                Command::Open { url, init } => {
+                    *self.init.borrow_mut() = init;
+                    self.emit(&Event::Ready {
+                        surface: Surface::Window {
+                            handle: self.hwnd.0 as i64,
+                        },
+                    });
+                    let target = variant_str(&url);
+                    browser.Navigate2(&*target, None, None, None, None)
                 }
                 Command::Navigate { url } => {
                     let target = variant_str(&url);
@@ -233,7 +250,8 @@ impl Host {
                     self.click(x, y);
                     Ok(())
                 }
-                Command::Quit => {
+                // Its only page closed, or the browser said quit.
+                Command::Close | Command::Quit => {
                     PostQuitMessage(0);
                     Ok(())
                 }
@@ -1087,6 +1105,7 @@ unsafe fn run() -> anyhow::Result<()> {
         hwnd,
         browser: RefCell::new(None),
         init: RefCell::new(String::new()),
+        view: Cell::new(None),
         back: Cell::new(false),
         forward: Cell::new(false),
         zoom: Cell::new(100),
@@ -1137,9 +1156,9 @@ unsafe fn run() -> anyhow::Result<()> {
         let stdin = std::io::stdin();
         for line in stdin.lock().lines() {
             let Ok(line) = line else { break };
-            if let Some(command) = protocol::decode::<Command>(&line) {
+            if let Some(Envelope { view, body }) = protocol::decode::<Envelope<Command>>(&line) {
                 if let Ok(mut q) = commands.lock() {
-                    q.push_back(command);
+                    q.push_back((view, body));
                 }
                 let _ = PostMessageW(
                     Some(HWND(raw as *mut c_void)),
@@ -1151,7 +1170,7 @@ unsafe fn run() -> anyhow::Result<()> {
         }
         // The browser is gone: so is this.
         if let Ok(mut q) = commands.lock() {
-            q.push_back(Command::Quit);
+            q.push_back((None, Command::Quit));
         }
         let _ = PostMessageW(
             Some(HWND(raw as *mut c_void)),
@@ -1161,8 +1180,9 @@ unsafe fn run() -> anyhow::Result<()> {
         );
     });
 
-    host.emit(&Event::Ready {
-        hwnd: hwnd.0 as i64,
+    host.emit(&Event::Hello {
+        protocol: protocol::VERSION,
+        engine: "trident".into(),
     });
 
     let active: Option<IOleInPlaceActiveObject> = browser.cast().ok();
@@ -1207,7 +1227,10 @@ unsafe extern "system" fn window_proc(
             if let Some(host) = HOST.with(|h| h.borrow().clone()) {
                 loop {
                     let next = host.commands.lock().ok().and_then(|mut q| q.pop_front());
-                    let Some(command) = next else { break };
+                    let Some((view, command)) = next else { break };
+                    if matches!(command, Command::Open { .. }) {
+                        host.view.set(view);
+                    }
                     host.run(command);
                 }
             }
