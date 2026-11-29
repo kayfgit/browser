@@ -64,6 +64,23 @@ pub(crate) enum Command {
         x: f64,
         y: f64,
     },
+    /// The pane was shown or hidden. A helper may pause a hidden page's rendering and
+    /// tell its scripts (`visibilitychange`); the browser shows and hides the window
+    /// itself either way.
+    Show {
+        visible: bool,
+    },
+    /// Run `script` and answer with `answer` carrying the same `id`: its result as a
+    /// string, or an error. For tests and diagnostics; helpers may answer every query
+    /// with an error.
+    Query {
+        id: u64,
+        script: String,
+    },
+    /// Ad blocking was switched on or off (`:ads`), for the whole helper.
+    Adblock {
+        on: bool,
+    },
     /// The page is gone: free it. A helper serving no pages may quit.
     Close,
     /// Quit the whole helper.
@@ -105,6 +122,28 @@ pub(crate) enum Event {
     /// Something the user should know (a blocked download, a failed command).
     Notice {
         text: String,
+    },
+    /// The answer to `query` `id`: `value` when the script ran, `error` when not.
+    Answer {
+        id: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    /// The page entered or left fullscreen (a video's fullscreen button).
+    Fullscreen {
+        on: bool,
+    },
+    /// The page died (its renderer crashed) though the helper lives on. The browser
+    /// shows the crash page and closes it; `:reload` opens a new one.
+    Crashed {
+        reason: String,
+    },
+    /// The helper-wide list of processes it started for pages (renderers), so the
+    /// browser's resource monitor can name them.
+    Processes {
+        pids: Vec<u32>,
     },
 }
 
@@ -189,6 +228,33 @@ mod tests {
                 protocol: 1,
                 engine: "x".into()
             }))
+        );
+    }
+
+    #[test]
+    fn answers_carry_a_value_or_an_error() {
+        assert_eq!(
+            encode(&Envelope::to(
+                2,
+                Event::Answer {
+                    id: 9,
+                    value: Some("true".into()),
+                    error: None
+                }
+            )),
+            "{\"view\":2,\"ev\":\"answer\",\"id\":9,\"value\":\"true\"}
+"
+        );
+        assert_eq!(
+            decode::<Envelope<Event>>(r#"{"view":2,"ev":"answer","id":9,"error":"no"}"#),
+            Some(Envelope::to(
+                2,
+                Event::Answer {
+                    id: 9,
+                    value: None,
+                    error: Some("no".into())
+                }
+            ))
         );
     }
 

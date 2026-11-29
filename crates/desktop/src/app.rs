@@ -1576,8 +1576,6 @@ impl App {
             }
         }
         self.tabs.clear();
-        #[cfg(all(windows, feature = "servo-engine"))]
-        crate::engines::servo::shutdown();
         // Windows reference tab indices; drop them in lock-step so a stray post-quit
         // redraw can't index the now-empty tab list through a stale window.
         self.windows.clear();

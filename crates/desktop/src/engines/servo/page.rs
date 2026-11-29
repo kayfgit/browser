@@ -47,24 +47,9 @@ impl ServoPage {
         }
     }
 
-    // For the adapter's native input, message transport and smoke tests.
+    // For the host's native input and message transport.
     pub(super) fn raw(&self) -> &WebView {
         &self.view
-    }
-    /// What the page shows right now, for diagnostics. Unlike Servo's
-    /// `take_screenshot`, this doesn't wait for the page to stop changing.
-    pub fn capture(&self) -> Result<servo::RgbaImage, String> {
-        self.context
-            .make_current()
-            .map_err(|e| format!("Make current: {e:?}"))?;
-        self.view.paint();
-        let size = self.context.size2d().to_i32();
-        let image = self
-            .context
-            .read_to_image(servo::DeviceIntRect::from_size(size))
-            .ok_or_else(|| "Could not read the frame".to_string());
-        self.context.present();
-        image
     }
     pub fn paint(&self) -> EngineResult {
         self.context

@@ -7,8 +7,10 @@
 - On Windows (and X11), a page reaches the browser as a window the browser places in its pane. Wayland doesn't allow that between programs, so the format leaves room for other ways.
 
 The browser's side lives in `crates/desktop/src/engines/remote/` (`protocol.rs` holds
-the message types, `client.rs` the rest). Trident's helper
-(`engines/trident/host.rs`) is a complete example.
+the message types, `client.rs` the rest). Two complete helpers: Trident's
+(`engines/trident/host.rs`, one sandboxed process per page) and Servo's
+(`engines/servo/host.rs`, one process for all pages); `engines/servo_smoke.rs` drives
+a helper over the protocol from a test.
 
 ## The basics
 
@@ -59,6 +61,9 @@ browser → helper   {"view":1,"cmd":"close"}
 | `focus` | | Give the page the keyboard. |
 | `eval` | `script` | Run JavaScript in the top-level document. No result is sent back. |
 | `click` | `x`, `y` (CSS px) | A real (trusted) click at that point, for link hints. |
+| `show` | `visible` (bool) | The pane was shown or hidden. A helper may pause a hidden page's rendering and fire `visibilitychange`; the browser shows and hides the window itself either way. |
+| `query` | `id` (int), `script` | Run JavaScript and send `answer` with the same `id`. For tests and diagnostics; answering every query with an error is allowed. |
+| `adblock` | `on` (bool) | Ad blocking was switched on or off (`:ads`), for the whole helper (no `view`). Helpers without a blocker ignore it. |
 | `close` | | The page is gone; free it. |
 | `quit` | | Exit (no `view`). |
 
@@ -75,6 +80,10 @@ browser → helper   {"view":1,"cmd":"close"}
 | `message` | `body` | The page's script called `window.__post(body)`. The browser decodes these (the shell bridge's messages, such as `hint-edit` or `shell-key:…`); pass them through untouched. |
 | `new-window` | `url` | The page wants a new window (`target=_blank`, `window.open`). The browser opens it as a tab; don't open a window yourself. |
 | `notice` | `text` | Something the user should see, shown in the status bar. It can go with a `view` or without. |
+| `answer` | `id`, `value` or `error` | The result of `query` `id`, as a string. |
+| `fullscreen` | `on` (bool) | The page entered or left fullscreen (a video's button). |
+| `crashed` | `reason` | The page died (its renderer crashed) while the helper lives on. The browser shows the crash page and closes the page; `:reload` opens a new one. |
+| `processes` | `pids` (list) | No `view`: the processes the helper started for pages, so `:resources` can name them. Send it again whenever the list changes. |
 
 The page scripts need one thing from the helper: a `window.__post(string)` function in
 every top-level document that ends up as a `message` event. How it gets there is the

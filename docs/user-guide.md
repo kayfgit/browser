@@ -393,9 +393,9 @@ I/O, refreshed about once a second. Selecting text pauses the refresh so rows do
 while you copy.
 
 Copies of `browser.exe` that run another engine's pages are labelled with it:
-`(servo)` for Servo's content processes and `(trident)` for Trident's sandboxed helpers.
-Servo's core runs inside the browser process itself, which reads `browser.exe (+servo)`
-while Servo is loaded.
+`(servo)` for the Servo helper and its content processes, and `(trident)` for
+Trident's sandboxed helpers. Both engines run outside the browser process, so a crash
+in either takes down only its own pages.
 
 Task Manager files WebView2's processes under a separate "WebView2 Manager" group, so
 `:res` is the easiest place to see the true total.

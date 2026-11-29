@@ -13,11 +13,6 @@ use crate::{clipboard_set, shellkeys, App, HintAct, ModeKind, UserEvent};
 
 /// Handle one event from the tao event loop.
 pub(crate) fn handle(app: &mut App, event: Event<'_, UserEvent>, control_flow: &mut ControlFlow) {
-    #[cfg(all(windows, feature = "servo-engine"))]
-    let event = engines::servo::intercept(app, event).unwrap_or(Event::UserEvent(
-        UserEvent::Servo(engines::servo::Event::Wake),
-    ));
-
     let event = match event {
         Event::UserEvent(UserEvent::Engine { view, event }) => Event::UserEvent(
             app.route_engine_event(view, *event)
@@ -42,8 +37,6 @@ pub(crate) fn handle(app: &mut App, event: Event<'_, UserEvent>, control_flow: &
     app.settle_glance();
     // Publish the key mode, so keys pressed in a focused page are routed for the
     // shell's current state (see `shellkeys`).
-    #[cfg(all(windows, feature = "servo-engine"))]
-    let servo_smoke = engines::servo::smoke::tick(app);
     shellkeys::set_mode(app.key_mode());
     log_state_change(app);
     if app.quit {
@@ -51,9 +44,7 @@ pub(crate) fn handle(app: &mut App, event: Event<'_, UserEvent>, control_flow: &
         *control_flow = ControlFlow::Exit;
     }
 
-    #[cfg(not(all(windows, feature = "servo-engine")))]
-    let servo_smoke = false;
-    schedule_wakeup(app, control_flow, servo_smoke);
+    schedule_wakeup(app, control_flow);
 }
 
 /// Write mode, active-tab and tab-count changes to the diagnostic log — checked
@@ -420,7 +411,7 @@ fn on_user_event(app: &mut App, event: UserEvent, control_flow: &mut ControlFlow
         UserEvent::UpdateChecked { release, manual } => app.on_update_checked(release, manual),
         UserEvent::UpdateDownloaded { result, now } => app.on_update_downloaded(result, now),
         UserEvent::UpdateCheckDue => app.on_update_check_due(),
-        // Consumed by `engines::servo::intercept` at the top of `handle`.
+        // Servo's own events only occur inside its helper process (`engines::servo::host`).
         #[cfg(all(windows, feature = "servo-engine"))]
         UserEvent::Servo(_) => {}
         #[cfg(windows)]
@@ -784,9 +775,8 @@ fn on_user_event(app: &mut App, event: UserEvent, control_flow: &mut ControlFlow
 }
 
 /// Decide when the loop next needs to wake: plain `Wait` unless something is animating,
-/// polling or waiting on a deadline. `servo_smoke` is the Servo smoke test's tick flag
-/// (always false without the `servo-engine` feature).
-fn schedule_wakeup(app: &App, control_flow: &mut ControlFlow, servo_smoke: bool) {
+/// polling or waiting on a deadline.
+fn schedule_wakeup(app: &App, control_flow: &mut ControlFlow) {
     // While typing a command, keep waking to blink the cursor (unless we're
     // already exiting). Outside Command mode we stay on plain Wait.
     if !matches!(
@@ -876,17 +866,6 @@ fn schedule_wakeup(app: &App, control_flow: &mut ControlFlow, servo_smoke: bool)
         }
         // A held-back terminal resize: wake when its settle window closes.
         if let Some(deadline) = app.term_resize.deadline() {
-            let next = match *control_flow {
-                ControlFlow::WaitUntil(t) => t.min(deadline),
-                _ => deadline,
-            };
-            *control_flow = ControlFlow::WaitUntil(next);
-        }
-        if servo_smoke {
-            *control_flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(50));
-        }
-        #[cfg(all(windows, feature = "servo-engine"))]
-        if let Some(deadline) = engines::servo::tick(app) {
             let next = match *control_flow {
                 ControlFlow::WaitUntil(t) => t.min(deadline),
                 _ => deadline,

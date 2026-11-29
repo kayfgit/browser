@@ -175,15 +175,12 @@ impl App {
         let trident = crate::engines::trident::helper_pids();
         #[cfg(not(windows))]
         let trident: Vec<u32> = Vec::new();
-        #[cfg(all(windows, feature = "servo-engine"))]
-        let (servo, servo_loaded) = (
-            crate::engines::servo::content_pids(),
-            crate::engines::servo::runtime_view_count().is_some(),
-        );
-        #[cfg(not(all(windows, feature = "servo-engine")))]
-        let (servo, servo_loaded): (Vec<u32>, bool) = (Vec::new(), false);
+        #[cfg(windows)]
+        let servo = crate::engines::servo_client::helper_pids();
+        #[cfg(not(windows))]
+        let servo: Vec<u32> = Vec::new();
         let name_of = |p: &procmon::ProcSample| -> String {
-            engine_label(&p.name, p.pid, own, &trident, &servo, servo_loaded)
+            engine_label(&p.name, p.pid, own, &trident, &servo)
         };
         let total_mem: u64 = sample.iter().map(|p| p.working_set).sum();
         let (mut total_cpu, mut total_disk) = (0.0f64, 0.0f64);
@@ -397,20 +394,9 @@ impl App {
 /// it's a copy of this executable — `(trident)` for a Trident helper, `(servo)` for
 /// a Servo content process — and `(+servo)` on the browser process itself while
 /// Servo's core is loaded in it.
-fn engine_label(
-    name: &str,
-    pid: u32,
-    own: u32,
-    trident: &[u32],
-    servo: &[u32],
-    servo_loaded: bool,
-) -> String {
+fn engine_label(name: &str, pid: u32, own: u32, trident: &[u32], servo: &[u32]) -> String {
     if pid == own {
-        return if servo_loaded {
-            format!("{name} (+servo)")
-        } else {
-            name.to_string()
-        };
+        return name.to_string();
     }
     if trident.contains(&pid) {
         format!("{name} (trident)")
@@ -1140,13 +1126,12 @@ mod tests {
     #[test]
     fn res_names_each_engines_processes_from_its_own_list() {
         let (own, trident, servo) = (10, [20], [30]);
-        let label = |pid, loaded| engine_label("browser.exe", pid, own, &trident, &servo, loaded);
-        assert_eq!(label(20, true), "browser.exe (trident)");
-        assert_eq!(label(30, true), "browser.exe (servo)");
-        assert_eq!(label(10, true), "browser.exe (+servo)");
-        assert_eq!(label(10, false), "browser.exe");
+        let label = |pid| engine_label("browser.exe", pid, own, &trident, &servo);
+        assert_eq!(label(20), "browser.exe (trident)");
+        assert_eq!(label(30), "browser.exe (servo)");
+        assert_eq!(label(10), "browser.exe");
         // Another copy no engine claims isn't guessed at.
-        assert_eq!(label(40, true), "browser.exe");
+        assert_eq!(label(40), "browser.exe");
     }
 
     #[test]

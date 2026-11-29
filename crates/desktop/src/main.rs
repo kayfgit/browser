@@ -96,7 +96,7 @@ pub(crate) use scripts::{
     BRIDGE_JS, CARET_JS, FEATURES_JS, FIND_JS, HINT_JS, IPC_PRELUDE, NAVGUARD_JS, RESEARCH_JS,
 };
 // Only Servo still runs the page-side cosmetic blocker (WebView2 has uBO Lite).
-#[cfg(all(windows, feature = "servo-engine"))]
+#[cfg(windows)]
 pub(crate) use scripts::ADBLOCK_JS;
 use tabs::{js_string, parse_open_flags, parse_tab_flag, Source, Tab};
 use term::program_exists;
@@ -139,6 +139,12 @@ fn main() -> Result<()> {
     // browser: it must not touch the config, the session or the window.
     #[cfg(all(windows, feature = "servo-engine"))]
     if engines::servo::run_content_process() {
+        return Ok(());
+    }
+    // And a Servo build started as the Servo helper (`engines::servo::host`) serves a
+    // browser's Servo pages instead of being one.
+    #[cfg(all(windows, feature = "servo-engine"))]
+    if engines::servo::run_if_host() {
         return Ok(());
     }
     // So do Trident's sandboxed helpers (`engines::trident`).
@@ -421,17 +427,15 @@ fn main() -> Result<()> {
     // applied at build time above), then open the argument if there is one: a page,
     // e.g. `browser youtube.com` or a link from another app, as a new tab; or a
     // command, e.g. `browser ":nojs youtube.com"`, which skips the restore.
-    engines::with_window_target(&event_loop, || {
-        if let Some(s) = restore {
-            app.restore_session(s);
+    if let Some(s) = restore {
+        app.restore_session(s);
+    }
+    if let Some(target) = cli_arg {
+        match target.trim_start().strip_prefix(':') {
+            Some(cmd) => app.run_command(cmd),
+            None => app.open_tab(&target, false, true),
         }
-        if let Some(target) = cli_arg {
-            match target.trim_start().strip_prefix(':') {
-                Some(cmd) => app.run_command(cmd),
-                None => app.open_tab(&target, false, true),
-            }
-        }
-    });
+    }
 
     // First launch of a new version: point at what changed. Not in throwaway runs,
     // which must not write the real config.
@@ -456,9 +460,6 @@ fn main() -> Result<()> {
         std::thread::spawn(update::clean_leftovers);
     }
 
-    #[cfg(all(windows, feature = "servo-engine"))]
-    engines::with_window_target(&event_loop, || engines::servo::smoke::start(&mut app))?;
-
     // Test hook: auto-quit after N ms so cleanup can be verified headlessly.
     if let Ok(ms) = std::env::var("BROWSER_TEST_QUIT_MS") {
         if let Ok(ms) = ms.parse::<u64>() {
@@ -472,9 +473,7 @@ fn main() -> Result<()> {
 
     window.request_redraw();
 
-    event_loop.run(move |event, target, control_flow| {
-        engines::with_window_target(target, || events::handle(&mut app, event, control_flow))
-    });
+    event_loop.run(move |event, _, control_flow| events::handle(&mut app, event, control_flow));
 }
 /// The window's title: `browser`, or `browser (dev)` for a debug build, which is what
 /// test runs use, so the two can be told apart in the taskbar and Alt+Tab.
