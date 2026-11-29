@@ -8,8 +8,8 @@ param(
     [string]$Url,
     [switch]$Scratch,
     [switch]$Release,
-    [ValidateSet('Default','Split','Example','Crash','Visit')][string]$Scenario = 'Default',
-    # Visit: load -Url in Servo and record its console, a probe and a screenshot.
+    [ValidateSet('Default','Crash','Visit')][string]$Scenario = 'Default',
+    # Visit: load -Url in the Servo helper and record its console and a probe.
     # -NoScripts loads it without the shell's injected scripts, for comparison.
     [switch]$NoScripts,
     # Visit: a script file to evaluate instead of the built-in probe.
@@ -63,16 +63,16 @@ try {
         & $exe @runArgs
         if ($LASTEXITCODE -ne 0) { throw "Browser exited with $LASTEXITCODE" }
     } elseif ($Action -eq 'Smoke') {
+        # The Servo helper's integration test (crates/desktop/src/engines/servo_smoke.rs)
+        # drives this build as `--servo-host` over the engine helper protocol.
         $runDir = Join-Path $target ('desktop-smoke/' + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $runDir | Out-Null
         $saved = @{}
-        foreach ($name in @('BROWSER_SERVO_DATA_DIR','BROWSER_WEBVIEW2_DATA_DIR','BROWSER_SERVO_SMOKE_LOG','BROWSER_SERVO_SMOKE_SCENARIO','BROWSER_TEST_QUIT_MS','BROWSER_SERVO_SMOKE_URL','BROWSER_SERVO_CONSOLE_LOG','BROWSER_SERVO_NO_SCRIPTS','BROWSER_SERVO_SMOKE_PROBE')) {
+        foreach ($name in @('BROWSER_SERVO_HOST','BROWSER_SERVO_SMOKE_SCENARIO','BROWSER_SERVO_SMOKE_URL','BROWSER_SERVO_CONSOLE_LOG','BROWSER_SERVO_NO_SCRIPTS','BROWSER_SERVO_SMOKE_PROBE')) {
             $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
         }
         try {
-            $env:BROWSER_SERVO_DATA_DIR = Join-Path $runDir 'servo'
-            $env:BROWSER_WEBVIEW2_DATA_DIR = Join-Path $runDir 'webview2'
-            $env:BROWSER_SERVO_SMOKE_LOG = Join-Path $runDir 'result.log'
+            $env:BROWSER_SERVO_HOST = (Resolve-Path -LiteralPath $exe).Path
             $env:BROWSER_SERVO_SMOKE_SCENARIO = $Scenario
             if ($Scenario -eq 'Visit') {
                 if (-not $Url) { throw '-Scenario Visit needs -Url.' }
@@ -81,32 +81,12 @@ try {
                 if ($NoScripts) { $env:BROWSER_SERVO_NO_SCRIPTS = '1' }
                 if ($Probe) { $env:BROWSER_SERVO_SMOKE_PROBE = (Resolve-Path -LiteralPath $Probe).Path }
             }
-            $env:BROWSER_TEST_QUIT_MS = '150000'
-            $process = Start-Process -FilePath $exe -ArgumentList '--scratch' -PassThru -WindowStyle Hidden `
-                -RedirectStandardOutput (Join-Path $runDir 'stdout.log') -RedirectStandardError (Join-Path $runDir 'stderr.log')
-            $process.Id | Set-Content -LiteralPath (Join-Path $runDir 'process-id.txt')
-            if (-not $process.WaitForExit(180000)) {
-                Stop-Process -Id $process.Id -Force
-                Start-Sleep -Milliseconds 1500
-                $left = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($process.Id) AND Name='browser.exe'")
-                $left | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-                throw "Main browser exceeded its smoke deadline ($($left.Count) content process(es) outlived it): $runDir"
-            }
-            $process.Refresh()
-            # Servo's content processes must end with the browser, however it exited.
-            Start-Sleep -Milliseconds 1500
-            $orphans = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($process.Id) AND Name='browser.exe'")
-            if ($orphans.Count) {
-                $orphans | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-                throw "$($orphans.Count) Servo content process(es) outlived the browser: $runDir"
-            }
-            $result = if (Test-Path $env:BROWSER_SERVO_SMOKE_LOG) { Get-Content $env:BROWSER_SERVO_SMOKE_LOG -Raw } else { '' }
-            Write-Output $result
-            if ($process.ExitCode -ne 0 -or $result -notmatch '(?m)^PASS ' -or $result -match '(?m)^FAIL ') {
-                Get-Content (Join-Path $runDir 'stderr.log') -Tail 35
-                throw "Main browser smoke failed: $runDir"
-            }
-            Write-Output "Smoke profiles and logs: $runDir"
+            & cargo test -p browser --locked servo_helper -- --ignored --nocapture *> (Join-Path $runDir 'result.log')
+            $failed = $LASTEXITCODE -ne 0
+            $result = Get-Content (Join-Path $runDir 'result.log') -Raw
+            Write-Output ($result -split "`n" | Where-Object { $_ -match '^(PASS|PROBE|thread |test result)' })
+            if ($failed) { throw "Servo helper smoke failed: $runDir" }
+            Write-Output "Smoke logs: $runDir"
         } finally {
             foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
         }

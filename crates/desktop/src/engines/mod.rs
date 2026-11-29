@@ -4,40 +4,25 @@ mod events;
 pub(crate) mod remote;
 #[cfg(all(windows, feature = "servo-engine"))]
 pub(crate) mod servo;
+#[cfg(windows)]
+pub(crate) mod servo_client;
+#[cfg(all(test, windows))]
+mod servo_smoke;
 mod shell;
 #[cfg(windows)]
 pub(crate) mod trident;
 pub(crate) use shell::unavailable_content;
 mod webview2;
 
-pub(crate) fn with_window_target<R>(
-    target: &tao::event_loop::EventLoopWindowTarget<crate::UserEvent>,
-    f: impl FnOnce() -> R,
-) -> R {
-    #[cfg(all(windows, feature = "servo-engine"))]
-    {
-        servo::with_target(target, f)
-    }
-    #[cfg(not(all(windows, feature = "servo-engine")))]
-    {
-        let _ = target;
-        f()
-    }
-}
-
 #[cfg(test)]
 mod tests;
 
-// The Servo adapter's message queue and key routing are plain Rust; build their tests
-// without the Servo feature too, so every CI run covers them.
+// The Servo helper's message queue is plain Rust; build its tests without the Servo
+// feature too, so every CI run covers them.
 #[cfg(all(test, not(all(windows, feature = "servo-engine"))))]
 #[allow(dead_code)]
 #[path = "servo/bridge_protocol.rs"]
 mod servo_bridge_protocol;
-#[cfg(all(test, not(all(windows, feature = "servo-engine"))))]
-#[allow(dead_code)]
-#[path = "servo/key_ownership.rs"]
-mod servo_key_ownership;
 
 pub(crate) use events::PageEventProxy;
 pub(crate) use webview2::downloads::{answer as answer_download, cancel as cancel_download};
@@ -59,7 +44,9 @@ pub(crate) const PROVIDERS: &[ProviderDescriptor] = &[
             page_messages: true,
         },
     },
-    #[cfg(all(windows, feature = "servo-engine"))]
+    // Servo runs in a helper process (see `servo_client`); a browser without the helper
+    // installed says so when a Servo page is opened.
+    #[cfg(windows)]
     ProviderDescriptor {
         id: "servo",
         family: "servo",
@@ -105,8 +92,8 @@ pub(crate) fn build(
     };
     browser_engine::build_checked(provider, needs, |identity| match provider.id {
         "webview2" => webview2::build(parent, opts, identity).map_err(|e| format!("{e:#}")),
-        #[cfg(all(windows, feature = "servo-engine"))]
-        "servo" => servo::build(parent, opts, identity).map_err(|e| format!("{e:#}")),
+        #[cfg(windows)]
+        "servo" => servo_client::build(parent, opts, identity).map_err(|e| format!("{e:#}")),
         #[cfg(windows)]
         "trident" => trident::build(parent, opts, identity).map_err(|e| format!("{e:#}")),
         _ => Err(format!("no factory for {}", provider.id)),

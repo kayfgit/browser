@@ -381,6 +381,50 @@ the patched `servo-paint-api` to `vendor/servo-paint-api`, the linker setup to
 `crates/desktop/tests/servo-bridge-queue.cjs`. The message-queue and key-routing unit
 tests now also run in builds without Servo. The lab's code remains in git history.
 
+## Servo in its own process (2026-11-29)
+
+Servo no longer runs inside the browser (plan: [servo-out-of-process.md](servo-out-of-process.md)).
+A build with the `servo-engine` feature, started as `browser --servo-host`
+(`engines/servo/host.rs`), serves every Servo page of a browser over the engine helper
+protocol ([engine-protocol.md](engine-protocol.md)). The browser side
+(`engines/servo_client.rs`) is in every build and finds the helper through
+`BROWSER_SERVO_HOST`, a `browser-servo.exe` next to the browser, or the browser itself
+when it was built with Servo (today's releases).
+
+What this replaces, from the sections above:
+
+- **Keyboard routing.** The in-process `key_ownership` routing and `servo::intercept`
+  are gone. Keys reach the page's window in the helper directly, and the shell's keys
+  come back through the page bridge (`shell-key:` / `reclaim` messages), as for WebView2
+  and Trident.
+- **Process model.** The runtime, compositor, OpenGL, networking and the ad-block list
+  engine now run in the helper. A crash there gives every Servo page the crash page
+  ("the Servo helper stopped") and leaves the browser and other engines running.
+  Content-process crashes are still detected by `watchdog.rs`, now in the helper, and
+  reported per page (`crashed`). The helper exits when its last page closes, or five
+  seconds after `quit` at the latest (`servo::shutdown`).
+- **Smoke harness.** The in-browser smoke (`servo/smoke.rs`, scenarios Split and Example)
+  is replaced by `engines/servo_smoke.rs`, which drives the helper over the protocol
+  (`run-servo.ps1 -Action Smoke`, scenarios Default, Crash and Visit). Visit no longer
+  saves a screenshot.
+- **`:res`.** The helper reports its content processes (`processes`), and both are
+  labelled `(servo)`. The browser process no longer reads `(+servo)`.
+
+Checked live on 2026-11-29 (normal dev build plus the `servo-lab` helper):
+- Two Servo tabs shared one helper, and tab switching hid and showed pages (each page
+  heard `visibilitychange`).
+- Hints drew, a hinted field took typing, Esc left Insert mode, and a hinted link
+  navigated with the URL and history reported.
+- Killing one content process crashed only its page, and `:reload` reopened it in the
+  same helper.
+- Killing the helper crashed both pages, left no processes behind, and `:reload`
+  started a new helper.
+- Closing every Servo tab ended the helper.
+
+Not yet handled: per-monitor DPI changes while the window is a child of another
+process's window (`WM_DPICHANGED` reaches only top-level windows), and keys pressed
+while focus is somewhere the page bridge doesn't run.
+
 ## Trident (Internet Explorer 11)
 
 `engines/trident/` adds Internet Explorer 11's MSHTML, built into Windows, for testing old

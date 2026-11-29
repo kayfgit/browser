@@ -250,6 +250,17 @@ impl Host {
                     self.click(x, y);
                     Ok(())
                 }
+                // Nothing to do: the browser shows and hides the window, and Trident has
+                // no ad blocking.
+                Command::Show { .. } | Command::Adblock { .. } => Ok(()),
+                Command::Query { id, .. } => {
+                    self.emit(&Event::Answer {
+                        id,
+                        value: None,
+                        error: Some("Trident doesn't answer queries".into()),
+                    });
+                    Ok(())
+                }
                 // Its only page closed, or the browser said quit.
                 Command::Close | Command::Quit => {
                     PostQuitMessage(0);

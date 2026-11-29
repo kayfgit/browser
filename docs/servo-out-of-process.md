@@ -10,6 +10,15 @@ Decided with the user (2026-11-29): Servo moves into its own process (not a swap
 browser builds), and engines are picked inside the browser (first launch and `:engine`),
 not with checkboxes in the installer, which stays small and silent.
 
+## Status
+
+- Step 0, the experiment: passed on 2026-11-29 (GL in a cross-process child window,
+  resizing, hints, typing, Esc, link hints, clicks, shell keys).
+- PR A, the shared remote-engine client: merged (kayfgit/browser#98).
+- PR B, Servo in its own process: done. The section *Servo in its own process* in
+  [engine-integration.md](engine-integration.md) has what changed and what was checked.
+- PR C (packaging and `:engine`) and PR D (the first-launch picker): not started.
+
 ## Today
 
 - `browser.exe` is built with `--features servo-engine` for releases (`dist` metadata in

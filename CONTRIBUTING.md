@@ -115,20 +115,32 @@ many GB of disk and memory. It also needs libclang, and on a machine with only V
 Studio 2019 a newer linker: `setup-servo-linker.ps1` downloads and verifies Microsoft's
 v143 linker into `target/servo-tools` (then pass `-UseLocalLinker`). CI's `servo` job runs clippy and rustdoc with the feature on.
 
+Servo runs in a helper process of its own (`browser --servo-host`, see
+`engines/servo/host.rs`), which the browser drives over the engine helper protocol
+([docs/engine-protocol.md](docs/engine-protocol.md)). A browser built without the
+feature uses a Servo build as its helper when `BROWSER_SERVO_HOST` names one (or a
+`browser-servo.exe` sits next to it), so day-to-day work on the shell never needs to
+compile Servo:
+
 ```powershell
-./run-servo.ps1 -UseLocalLinker                         # run the browser with Servo available
-./run-servo.ps1 -UseLocalLinker -Scratch                # same, in a throwaway session
-./run-servo.ps1 -Action Smoke -UseLocalLinker           # isolated integration check
+./run-servo.ps1 -Action Build -UseLocalLinker            # build the Servo helper (target/servo-lab)
+$env:BROWSER_SERVO_HOST = "$PWD\target\servo-lab\debug\browser.exe"
+cargo run -p browser -- --scratch                        # a normal build, with :engine servo working
+./run-servo.ps1 -UseLocalLinker                          # or run the Servo build itself as the browser
+./run-servo.ps1 -Action Smoke -UseLocalLinker            # the helper's integration check
 ./run-servo.ps1 -Action Smoke -UseLocalLinker -Scenario Crash   # a page crash stays in its pane
-./run-servo.ps1 -Action Smoke -UseLocalLinker -Release  # the same check on the optimized release build
+./run-servo.ps1 -Action Smoke -UseLocalLinker -Release   # the same check on the optimized release build
 ```
 
-To see how a real site behaves in Servo, `-Scenario Visit -Url <url>` opens it in an
-isolated profile, waits, and saves the page's console (`console.log`), a probe result
-and a screenshot (`visit.png`) beside the run's logs. `-NoScripts` loads it without the
-shell's injected scripts, `-Probe <file.js>` evaluates your own script instead of the
-built-in probe, and `BROWSER_SERVO_PREFS="name=value,..."` overrides Servo preferences
-(see `web_preferences` in `engines/servo/mod.rs`), all without rebuilding.
+The smoke check (`engines/servo_smoke.rs`) starts the helper with a fresh Servo profile
+and drives it over the protocol: pages, script queries, a trusted click, page messages,
+two pages in one helper, and (`-Scenario Crash`) a killed content process. To see how
+a real site behaves in Servo, `-Scenario Visit -Url <url>` loads it and saves the
+page's console (`console.log`) and a probe result beside the run's logs. `-NoScripts`
+loads it without the shell's injected scripts, `-Probe <file.js>` evaluates your own
+script instead of reading the title, and `BROWSER_SERVO_PREFS="name=value,..."`
+overrides Servo preferences (see `web_preferences` in `engines/servo/mod.rs`), all
+without rebuilding.
 
 See [docs/engine-integration.md](docs/engine-integration.md) for the engine design.
 

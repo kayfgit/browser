@@ -90,7 +90,7 @@ pub(super) fn start(proxy: EventLoopProxy<UserEvent>) -> Result<(), String> {
         // Without it pages still run and crashes are still noticed; only cleanup after
         // an abrupt exit is lost.
         let reaper = reaper_job()
-            .inspect_err(|e| super::smoke::log(&format!("Servo content cleanup unavailable: {e}")))
+            .inspect_err(|e| super::log(&format!("Servo content cleanup unavailable: {e}")))
             .ok();
         // All handles live as long as the browser: the thread owns the port, the
         // observing job must outlive every process in it to keep reporting them, and
@@ -152,7 +152,7 @@ fn watch(
                 if let Some(process) = open_if_ours(pid, exe) {
                     if let Some(reaper) = reaper {
                         if let Err(error) = unsafe { AssignProcessToJobObject(reaper, process) } {
-                            super::smoke::log(&format!("Servo content cleanup: {error}"));
+                            super::log(&format!("Servo content cleanup: {error}"));
                         }
                     }
                     content.insert(pid, process);

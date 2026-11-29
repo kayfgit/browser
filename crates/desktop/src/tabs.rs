@@ -1826,6 +1826,9 @@ impl App {
     pub(crate) fn set_adblock(&mut self, on: bool) {
         self.adblock.set(on);
         self.broadcast_adblock();
+        // Engine helpers block on their own side (Servo's network blocker).
+        #[cfg(windows)]
+        crate::engines::remote::set_adblock(on);
         let mut views = Vec::new();
         let mut regular = false;
         for tab in &self.tabs {

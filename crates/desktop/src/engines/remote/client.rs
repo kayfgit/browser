@@ -66,6 +66,8 @@ pub(crate) struct Helper {
     process: HANDLE,
     views: RefCell<HashMap<u64, Weak<State>>>,
     next_view: Cell<u64>,
+    /// The processes it said it started for pages (`processes`).
+    children: RefCell<Vec<u32>>,
 }
 
 thread_local! {
@@ -118,10 +120,31 @@ pub(crate) fn start(
         process: process.process,
         views: RefCell::new(HashMap::new()),
         next_view: Cell::new(1),
+        children: RefCell::new(Vec::new()),
     });
     HELPERS.with(|h| h.borrow_mut().insert(id, Rc::downgrade(&helper)));
     read_events(spec, process.stdout, proxy, id);
     helper
+}
+
+/// The running helper of engine `id`, to open another page in (engines whose helper
+/// serves many pages).
+pub(crate) fn running(id: &str) -> Option<Rc<Helper>> {
+    HELPERS.with(|helpers| {
+        helpers
+            .borrow()
+            .values()
+            .filter_map(Weak::upgrade)
+            .find(|h| h.spec.id == id)
+    })
+}
+
+/// Tell every helper that ad blocking was switched on or off.
+pub(crate) fn set_adblock(on: bool) {
+    let helpers: Vec<_> = HELPERS.with(|h| h.borrow().values().filter_map(Weak::upgrade).collect());
+    for helper in helpers {
+        let _ = helper.send(&Envelope::helper(Command::Adblock { on }));
+    }
 }
 
 /// The page state one view of a helper has on the browser's side.
@@ -265,7 +288,9 @@ impl EngineView for View {
         Ok(())
     }
     fn set_visible(&self, visible: bool) -> EngineResult {
-        self.0.visible.set(visible);
+        if self.0.visible.replace(visible) != visible {
+            let _ = self.0.send(Command::Show { visible });
+        }
         self.0.place();
         Ok(())
     }
@@ -308,8 +333,9 @@ impl History for View {
     }
 }
 
-/// The process IDs of the running helpers of engine `id`, so `:resources` can tell
-/// them apart from the browser itself (they may be copies of the same executable).
+/// The process IDs of the running helpers of engine `id` and the processes they
+/// started for pages, so `:resources` can tell them apart from the browser itself
+/// (they may be copies of the same executable).
 pub(crate) fn helper_pids(id: &str) -> Vec<u32> {
     HELPERS.with(|helpers| {
         helpers
@@ -317,7 +343,11 @@ pub(crate) fn helper_pids(id: &str) -> Vec<u32> {
             .values()
             .filter_map(Weak::upgrade)
             .filter(|h| h.spec.id == id)
-            .map(|h| unsafe { GetProcessId(h.process) })
+            .flat_map(|h| {
+                let mut pids = h.children.borrow().clone();
+                pids.push(unsafe { GetProcessId(h.process) });
+                pids
+            })
             .filter(|&pid| pid != 0)
             .collect()
     })
@@ -392,6 +422,7 @@ pub(crate) fn on_event(app: &mut App, event: Event) {
                 protocol::VERSION
             )),
             E::Notice { text } => app.set_status(text),
+            E::Processes { pids } => *helper.children.borrow_mut() = pids,
             _ => {}
         }
         return;
@@ -403,7 +434,7 @@ pub(crate) fn on_event(app: &mut App, event: Event) {
         let _ = state.scoped.send_event(event);
     };
     match body {
-        E::Hello { .. } => {}
+        E::Hello { .. } | E::Processes { .. } | E::Answer { .. } => {}
         E::Ready { surface } => {
             state.adopt(surface);
             if let Some(notice) = helper.spec.first_notice {
@@ -442,5 +473,10 @@ pub(crate) fn on_event(app: &mut App, event: Event) {
         }
         E::NewWindow { url } => send(UserEvent::HintOpen(url)),
         E::Notice { text } => app.set_status(text),
+        E::Fullscreen { on } => send(UserEvent::PageFullscreen(on)),
+        E::Crashed { reason } => {
+            state.page.end_load();
+            send(UserEvent::EngineCrashed(reason));
+        }
     }
 }
