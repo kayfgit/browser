@@ -392,7 +392,7 @@ no sandbox of its own. So it never runs in the browser process.
   site, an in-place site and frame, and `IDocHostUIHandler` (declared by hand, because
   `windows` doesn't carry the MSHTML interfaces). The browser places the helper's window
   in the pane with `SetParent`. Commands and events are JSON lines over the helper's stdin
-  and stdout (`protocol.rs`), and page messages arrive through `window.external.post`.
+  and stdout (`engines/remote/protocol.rs`, see [engine-protocol.md](engine-protocol.md)), and page messages arrive through `window.external.post`.
 - **Sandbox** (`sandbox.rs`). Helpers run in an AppContainer (`kayf.browser.trident`) with
   only the `internetClient` and `privateNetworkClientServer` capabilities. They inherit
   only their two pipe ends, can't create child processes, and belong to a job that kills

@@ -82,9 +82,9 @@ pub(crate) const GESTURE_GRACE: Duration = Duration::from_millis(600);
 pub(crate) enum UserEvent {
     #[cfg(all(windows, feature = "servo-engine"))]
     Servo(crate::engines::servo::Event),
-    /// A Trident helper process said something (see `engines::trident`).
+    /// An engine helper process said something (see `engines::remote`).
     #[cfg(windows)]
-    Trident(crate::engines::trident::Event),
+    Remote(crate::engines::remote::Event),
     /// Callback from one live view incarnation; never a tab index.
     Engine {
         view: browser_engine::ViewId,
