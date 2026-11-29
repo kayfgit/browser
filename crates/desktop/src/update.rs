@@ -98,7 +98,7 @@ fn parse_release(json: &serde_json::Value) -> Result<Release, String> {
 
 /// Whether version `candidate` (`x.y.z`) is newer than `current`. A pre-release
 /// suffix (`-rc.1`) is ignored.
-fn is_newer(candidate: &str, current: &str) -> bool {
+pub(crate) fn is_newer(candidate: &str, current: &str) -> bool {
     let parts = |v: &str| -> Vec<u64> {
         v.split('-')
             .next()
@@ -111,19 +111,19 @@ fn is_newer(candidate: &str, current: &str) -> bool {
 }
 
 /// The hash in a `.sha256` file (`<hex> *<name>`).
-fn parse_checksum(text: &str) -> Option<String> {
+pub(crate) fn parse_checksum(text: &str) -> Option<String> {
     let hex = text.split_whitespace().next()?.to_ascii_lowercase();
     (hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit())).then_some(hex)
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
 }
 
-fn client(timeout_secs: u64) -> Result<reqwest::blocking::Client, String> {
+pub(crate) fn client(timeout_secs: u64) -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(timeout_secs))
         .user_agent(concat!("browser/", env!("CARGO_PKG_VERSION"))) // GitHub requires one
@@ -141,8 +141,13 @@ fn fetch_latest() -> Result<Release, String> {
     parse_release(&json)
 }
 
-/// Download `release`'s installer into the temp folder and check its SHA-256.
-fn download(release: &Release) -> Result<Staged, String> {
+/// Download `release`'s installer into the temp folder and check its SHA-256. With
+/// `progress`, the status bar follows the download (`:update install`); background
+/// downloads stay quiet.
+fn download(
+    release: &Release,
+    progress: Option<&tao::event_loop::EventLoopProxy<UserEvent>>,
+) -> Result<Staged, String> {
     let c = client(600)?;
     let get = |url: &str| {
         c.get(url)
@@ -153,7 +158,17 @@ fn download(release: &Release) -> Result<Staged, String> {
     };
     let expected = parse_checksum(&String::from_utf8_lossy(&get(&release.checksum_url)?))
         .ok_or("the installer's checksum file is malformed")?;
-    let msi = get(&release.msi_url)?;
+    let msi = match progress {
+        Some(proxy) => crate::progress::fetch(
+            &c,
+            &release.msi_url,
+            "update",
+            &format!("update {}", release.version),
+            proxy,
+        )
+        .map_err(|e| e.to_string())?,
+        None => get(&release.msi_url)?.to_vec(),
+    };
     if sha256_hex(&msi) != expected {
         return Err(
             "the downloaded installer doesn't match its checksum — not installing it".into(),
@@ -511,7 +526,7 @@ impl App {
         );
         let proxy = self.proxy.clone();
         std::thread::spawn(move || {
-            let result = download(&release);
+            let result = download(&release, now.then_some(&proxy));
             let _ = proxy.send_event(UserEvent::UpdateDownloaded { result, now });
         });
     }
@@ -552,7 +567,7 @@ impl App {
         std::thread::spawn(move || {
             let result = fetch_latest().and_then(|r| {
                 if is_newer(&r.version, &current) {
-                    download(&r)
+                    download(&r, Some(&proxy))
                 } else {
                     Err(format!("browser {current} is already the latest version"))
                 }
@@ -579,12 +594,19 @@ impl App {
         );
         if now {
             self.update_installing = false;
+            // `:update install` showed its progress; its outcome takes that place.
+            let (text, ok) = match &result {
+                Ok(s) => (format!("update {} downloaded: installing", s.version), true),
+                Err(e) => (format!("update failed: {e}"), false),
+            };
+            self.transfers.done("update", text, ok, Instant::now());
+            self.window.request_redraw();
         }
         let staged = match result {
             Ok(staged) => staged,
             Err(error) => {
                 if now {
-                    self.set_error(format!("update failed: {error}"));
+                    self.record(crate::pages::Level::Err, &format!("update failed: {error}"));
                 } else {
                     self.record(
                         crate::pages::Level::Warn,
@@ -855,7 +877,7 @@ mod tests {
     #[ignore = "downloads the latest release from GitHub"]
     fn the_latest_release_downloads_and_verifies() {
         let release = fetch_latest().expect("GitHub answers");
-        let staged = download(&release).expect("the installer matches its checksum");
+        let staged = download(&release, None).expect("the installer matches its checksum");
         assert!(std::fs::metadata(&staged.msi).unwrap().len() > 1_000_000);
         std::fs::remove_file(staged.msi).unwrap();
     }

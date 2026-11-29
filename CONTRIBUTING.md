@@ -109,8 +109,12 @@ common changes (a new `:command`, a key binding, a message from a page).
 
 ## The Servo engine
 
-Releases ship Servo as a second engine (`:engine servo`), through the `servo-engine`
-feature. A plain `cargo build` leaves it out: compiling Servo takes a long time and
+Servo is an optional engine: the installer's browser is built without it, and each
+release also carries `browser-servo-x86_64-pc-windows-msvc.zip`, built by
+`.github/workflows/servo-package.yml` (started by release-please after each release),
+which `:engine install servo` downloads (`engines/packages.rs`;
+`BROWSER_ENGINE_FEED` and `BROWSER_ENGINES_DIR` point it at a local folder for
+testing). The package is this crate built with the `servo-engine` feature. A plain `cargo build` leaves it out: compiling Servo takes a long time and
 many GB of disk and memory. It also needs libclang, and on a machine with only Visual
 Studio 2019 a newer linker: `setup-servo-linker.ps1` downloads and verifies Microsoft's
 v143 linker into `target/servo-tools` (then pass `-UseLocalLinker`). CI's `servo` job runs clippy and rustdoc with the feature on.

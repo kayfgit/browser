@@ -1,0 +1,84 @@
+# Builds the optional Servo engine package for a release and attaches it to that
+# release, next to the installer cargo-dist builds (release.yml).
+#
+# The installer's browser.exe is WebView2-only. Servo runs in a helper process: this
+# same crate built with the `servo-engine` feature, renamed browser-servo.exe. Users
+# fetch it with `:engine install servo` (crates/desktop/src/engines/packages.rs), which
+# downloads browser-servo-<target>.zip for its own version and checks it against the
+# .sha256 file beside it.
+#
+# release-please.yml starts this after it creates a release; it can also be run by
+# hand for an existing tag.
+name: servo-package
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (vX.Y.Z)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    name: build and upload browser-servo
+    runs-on: windows-latest
+    # A cold optimized Servo build takes most of an hour.
+    timeout-minutes: 240
+    env:
+      # Servo's build generates bindings with the runner image's libclang.
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+      TARGET: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: servo-package
+
+      - name: Build the Servo helper
+        # The same profile and C runtime as the installer's browser (dist-workspace.toml:
+        # msvc-crt-static = false, because Servo's prebuilt SpiderMonkey links /MD).
+        run: cargo build -p browser --bin browser --features servo-engine --profile dist --locked
+
+      - name: Collect the Visual C++ runtime
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $crt = Get-ChildItem (Join-Path $vs 'VC\Redist\MSVC') -Directory |
+            Where-Object { $_.Name -match '^\d+\.' } | Sort-Object { [version]$_.Name } -Descending |
+            ForEach-Object { Get-ChildItem (Join-Path $_.FullName 'x64') -Directory -Filter 'Microsoft.VC*.CRT' -ErrorAction SilentlyContinue } |
+            Select-Object -First 1
+          if (-not $crt) { throw "Visual C++ runtime not found under $vs" }
+          "CRT_DIR=$($crt.FullName)" >> $env:GITHUB_ENV
+
+      - name: Package browser-servo
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'browser-servo'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item target\dist\browser.exe (Join-Path $out 'browser-servo.exe')
+          foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            Copy-Item (Join-Path $env:CRT_DIR $dll) $out
+          }
+          Copy-Item LICENSE (Join-Path $out 'LICENSE.txt')
+          Copy-Item THIRD_PARTY_NOTICES.md $out
+          $zip = "browser-servo-$env:TARGET.zip"
+          Compress-Archive -Path (Join-Path $out '*') -DestinationPath $zip -CompressionLevel Optimal
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          # The same `<hex> *<name>` format as cargo-dist's installer checksum.
+          Set-Content -Path "$zip.sha256" -Value "$hash *$zip" -NoNewline -Encoding ascii
+          Get-Item $zip | ForEach-Object { '{0} {1:N1} MB' -f $_.Name, ($_.Length / 1MB) }
+
+      - name: Attach it to the release
+        shell: pwsh
+        run: gh release upload "${{ inputs.tag }}" "browser-servo-$env:TARGET.zip" "browser-servo-$env:TARGET.zip.sha256" --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}

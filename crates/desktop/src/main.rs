@@ -73,6 +73,7 @@ mod panes;
 mod proc_cwd;
 mod procmon;
 mod profiles;
+mod progress;
 mod prompts;
 mod pty_term;
 mod read_view;
@@ -398,6 +399,7 @@ fn main() -> Result<()> {
         term_last_find: None,
         frozen: false,
         sleep_clock: Default::default(),
+        transfers: Default::default(),
         hud_hidden: false,
         button_hover: None,
         tab_hover: None,
@@ -429,6 +431,11 @@ fn main() -> Result<()> {
     // command, e.g. `browser ":nojs youtube.com"`, which skips the restore.
     if let Some(s) = restore {
         app.restore_session(s);
+    }
+    // An optional engine installed for an older version gets its matching package.
+    #[cfg(windows)]
+    if !is_test {
+        app.sync_engines();
     }
     if let Some(target) = cli_arg {
         match target.trim_start().strip_prefix(':') {

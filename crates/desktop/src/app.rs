@@ -225,6 +225,15 @@ pub(crate) enum UserEvent {
         /// What it wants, finishing "`<site>` wants to …".
         what: String,
     },
+    /// An optional engine package finished downloading (or failed); see
+    /// `engines::packages`.
+    #[cfg(windows)]
+    EnginePackage(crate::engines::packages::Done),
+    /// How one of the browser's own downloads is going (see `progress`).
+    Transfer {
+        key: &'static str,
+        transfer: crate::progress::Transfer,
+    },
     /// The network blocklist engine finished compiling and is now live.
     BlocklistReady,
     /// The bundled ad blocker (uBO Lite) couldn't be installed, enabled or disabled in a
@@ -703,6 +712,8 @@ pub(crate) struct App {
     pub(crate) frozen: bool,
     /// How long each hidden web tab has been off screen, and which are asleep.
     pub(crate) sleep_clock: crate::sleep::SleepClock,
+    /// The browser's own running downloads (an update, an engine), for the status bar.
+    pub(crate) transfers: crate::progress::Transfers,
     /// True while a session restore is placing its tabs: [`TabContent::Unloaded`](crate::tabs::TabContent::Unloaded) tabs
     /// stay unbuilt even as each one briefly becomes the active tab, so only the tabs
     /// actually on screen once the restore lands load their pages.

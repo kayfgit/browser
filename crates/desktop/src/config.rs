@@ -97,6 +97,18 @@ pub(crate) struct Config {
     /// [`SETTINGS`], flipped with `:set` or by `:ai`.
     #[serde(default)]
     pub(crate) tabs: TabsConfig,
+    /// Which optional engines are switched on (the `[engines]` table).
+    #[serde(default)]
+    pub(crate) engines: EnginesConfig,
+}
+
+/// The `[engines]` table. Servo is installed by downloading it (`:engine install
+/// servo`), not by a setting; Trident ships with Windows, so it's a switch.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(crate) struct EnginesConfig {
+    /// Trident (Internet Explorer 11) can open pages.
+    #[serde(default)]
+    pub(crate) trident: Option<bool>,
 }
 
 /// The `[tabs]` table. Unset fields take their [`SETTINGS`] default (all on).
@@ -170,6 +182,11 @@ pub(crate) const SETTINGS: &[Setting] = &[
         key: "tabs.hide_when_minimized",
         default: false,
         desc: "while the browser is minimized, pages are told they're hidden (like Chrome), so they slow their timers and animations and stop drawing; some sites refresh when you come back",
+    },
+    Setting {
+        key: "engines.trident",
+        default: false,
+        desc: "Trident (Internet Explorer 11's engine, for testing old sites) can open pages: :engine trident; also :engine install trident / remove trident",
     },
     Setting {
         key: "term.mouse_reporting",
@@ -260,6 +277,7 @@ impl Config {
             "tabs.sleep" => self.tabs.sleep,
             "tabs.unload" => self.tabs.unload,
             "tabs.hide_when_minimized" => self.tabs.hide_when_minimized,
+            "engines.trident" => self.engines.trident,
             "term.mouse_reporting" => self.term.mouse_reporting,
             "term.text_styles" => self.term.text_styles,
             "term.cursor_shape" => self.term.cursor_shape,
@@ -285,6 +303,7 @@ impl Config {
             "tabs.sleep" => &mut self.tabs.sleep,
             "tabs.unload" => &mut self.tabs.unload,
             "tabs.hide_when_minimized" => &mut self.tabs.hide_when_minimized,
+            "engines.trident" => &mut self.engines.trident,
             "term.mouse_reporting" => &mut self.term.mouse_reporting,
             "term.text_styles" => &mut self.term.text_styles,
             "term.cursor_shape" => &mut self.term.cursor_shape,

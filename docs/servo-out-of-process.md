@@ -17,7 +17,11 @@ not with checkboxes in the installer, which stays small and silent.
 - PR A, the shared remote-engine client: merged (kayfgit/browser#98).
 - PR B, Servo in its own process: done. The section *Servo in its own process* in
   [engine-integration.md](engine-integration.md) has what changed and what was checked.
-- PR C (packaging and `:engine`) and PR D (the first-launch picker): not started.
+- PR C, packaging and `:engine install/remove`: done. The installer is WebView2-only,
+  `servo-package.yml` attaches the Servo package to each release,
+  `engines/packages.rs` installs it and keeps it matched to the browser's version, and
+  Trident is the `engines.trident` setting (off by default).
+- PR D (the first-launch picker): not started.
 
 ## Today
 
