@@ -343,6 +343,7 @@ the `[tabs]` and `[term]` tables of `config.toml` (`:theme` opens it), and `:ai`
 | `tabs.speaker` | on | A speaker on tabs playing sound, crossed out while muted. |
 | `tabs.hover_buttons` | on | Hovering a tab widens it and shows its close and mute buttons. |
 | `tabs.sleep` | on | Tabs off screen for 5 minutes (`[tabs] sleep_after`) go to sleep, and wake exactly as they were. |
+| `tabs.hide_when_minimized` | off | While the browser is minimized, pages are told they're hidden (like Chrome), so they slow down and stop drawing. Some sites refresh when you come back. |
 | `tabs.unload` | on | Tabs off screen for 2 hours (`[tabs] unload_after`) are unloaded, and reload when you go back to them. |
 | `term.mouse_reporting` | on | Terminal programs that use the mouse get clicks, drags and the wheel (`Shift`+drag still selects). |
 | `term.text_styles` | on | Terminals draw bold, italic, dim, underlined and struck-through text. |
