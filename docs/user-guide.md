@@ -344,6 +344,7 @@ the `[tabs]` and `[term]` tables of `config.toml` (`:theme` opens it), and `:ai`
 | `tabs.hover_buttons` | on | Hovering a tab widens it and shows its close and mute buttons. |
 | `tabs.sleep` | on | Tabs off screen for 5 minutes (`[tabs] sleep_after`) go to sleep, and wake exactly as they were. |
 | `tabs.hide_when_minimized` | off | While the browser is minimized, pages are told they're hidden (like Chrome), so they slow down and stop drawing. Some sites refresh when you come back. |
+| `engines.trident` | off | Trident (Internet Explorer 11) can open pages (`:engine install trident` / `remove trident` flip it). |
 | `tabs.unload` | on | Tabs off screen for 2 hours (`[tabs] unload_after`) are unloaded, and reload when you go back to them. |
 | `term.mouse_reporting` | on | Terminal programs that use the mouse get clicks, drags and the wheel (`Shift`+drag still selects). |
 | `term.text_styles` | on | Terminals draw bold, italic, dim, underlined and struck-through text. |
@@ -480,14 +481,25 @@ status bar.
 ## Engines: WebView2, Servo and Trident
 
 Web pages render in one of three engines. **WebView2** (Microsoft Edge's Chromium,
-built into Windows) is the default. **[Servo](https://servo.org/)** is an independent
-engine written in Rust, shipped with the browser. **Trident** is Internet Explorer 11's
-engine, built into Windows, for testing old sites.
+built into Windows) is the default and the only one that comes with the browser.
+The other two are optional:
+- **[Servo](https://servo.org/)**, an independent engine written in Rust, is a separate
+  download of about 50 MB.
+- **Trident**, Internet Explorer 11's engine for testing old sites, is built into
+  Windows, so there's nothing to download. It's off until you switch it on.
 
-- `:engines` lists the installed engines.
+- `:engine install servo` downloads Servo for your version of the browser, checks it,
+  and unpacks it into `%LOCALAPPDATA%\browser\data\engines`. `:engine remove servo`
+  deletes it (close or switch its tabs first).
+- `:engine install trident` switches Trident on, and `:engine remove trident` off
+  (the `engines.trident` setting).
+- `:engines` lists the engines and whether each is installed.
 - `:engine servo` (or `:engine trident`) reopens the current page in that engine;
   `:engine webview2` goes back.
 - `:engine default servo` makes new web tabs open in Servo.
+
+When the browser updates, it fetches the matching Servo by itself and keeps using the
+old one until that's done: the browser and Servo always need to be the same version.
 
 The engines can sit side by side in a split. Modes, every hint type (`f`, `F`,
 `yf`, `s`), zoom and history work the same in either.
@@ -503,7 +515,8 @@ page state don't carry over.
 
 If a page crashes, in any engine, only its pane is affected: it shows what happened,
 and `:reload` opens the page again, starting a new engine if the whole engine stopped.
-Once Servo has started, it stays loaded until you quit the browser.
+Servo runs in a helper process of its own, shared by all Servo tabs, which exits a few
+seconds after the last one closes.
 
 **Trident** is for checking old intranet, government and bank sites that only ever
 worked in Internet Explorer, not for everyday browsing. Its tabs are marked `[ie]`.

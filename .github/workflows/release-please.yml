@@ -4,7 +4,8 @@
 #   the version in Cargo.toml and updates CHANGELOG.md.
 # * Merging that PR makes release-please tag the version and create the GitHub
 #   Release, and this workflow then starts release.yml (cargo-dist), which builds
-#   the installers and uploads them to that release.
+#   the installers and uploads them to that release, and servo-package.yml, which
+#   attaches the optional Servo engine package.
 #
 # (A tag pushed with GITHUB_TOKEN can't trigger other workflows, but a
 # workflow_dispatch can, hence the explicit `gh workflow run`.)
@@ -60,6 +61,14 @@ jobs:
       - name: Build and upload the installers
         if: steps.release.outputs.release_created
         run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG" -f tag="$TAG"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag_name }}
+
+      # The optional Servo engine (`:engine install servo`) is a separate download.
+      - name: Build and upload the Servo package
+        if: steps.release.outputs.release_created
+        run: gh workflow run servo-package.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG" -f tag="$TAG"
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag_name }}

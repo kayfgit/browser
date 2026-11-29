@@ -47,8 +47,8 @@ features. Find them on [@kayfofalltrades](https://www.youtube.com/@kayfofalltrad
 ## Help wanted: more engines
 
 browser already runs pages in three engines: WebView2 (Blink, what Chrome and Edge
-use), [Servo](https://servo.org/) and Trident (Internet Explorer 11's engine, sandboxed,
-for testing old intranet sites). I'd love to add the other engines that actually render
+use), [Servo](https://servo.org/) (an optional download: `:engine install servo`) and
+Trident (Internet Explorer 11's engine, sandboxed, for testing old intranet sites). I'd love to add the other engines that actually render
 the web differently, so web developers can check their site against all of them from one
 window, without a Mac or a pile of browsers. My PC is too weak to build or test most of
 these myself, so this is where help would matter most.

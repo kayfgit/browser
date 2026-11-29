@@ -83,6 +83,10 @@ fn on_timer(app: &mut App) {
     // A transient status flash (e.g. a finished background `:ai`) times out.
     app.expire_status_flash();
     app.expire_staged_note();
+    // A finished download's outcome has been on show long enough.
+    if app.transfers.expire(Instant::now()) {
+        app.window.request_redraw();
+    }
     // Background tabs that have been off screen long enough sleep or unload.
     app.sleep_idle_tabs();
     // Advance the tab strip's loading sweep. Mode-independent: a page can
@@ -659,6 +663,12 @@ fn on_user_event(app: &mut App, event: UserEvent, control_flow: &mut ControlFlow
             // tab (new tabs here live in our tab strip, not as OS popups).
             app.open_tab(&url, app.nojs, true);
         }
+        #[cfg(windows)]
+        UserEvent::EnginePackage(done) => app.on_engine_package(done),
+        UserEvent::Transfer { key, transfer } => {
+            app.transfers.update(key, transfer);
+            app.window.request_redraw();
+        }
         UserEvent::BlocklistReady => {
             // Quiet by default (don't clobber a useful status); the engine simply
             // starts catching navigations from here on.
@@ -850,6 +860,14 @@ fn schedule_wakeup(app: &App, control_flow: &mut ControlFlow) {
         .into_iter()
         .flatten()
         {
+            let next = match *control_flow {
+                ControlFlow::WaitUntil(t) => t.min(deadline),
+                _ => deadline,
+            };
+            *control_flow = ControlFlow::WaitUntil(next);
+        }
+        // A finished download's outcome leaving the status bar.
+        if let Some(deadline) = app.transfers.deadline() {
             let next = match *control_flow {
                 ControlFlow::WaitUntil(t) => t.min(deadline),
                 _ => deadline,

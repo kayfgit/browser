@@ -1480,6 +1480,14 @@ impl App {
                 if let Some(note) = self.downloads.status() {
                     segs.push((format!("   {note}"), accent));
                 }
+                for (note, state) in self.transfers.status() {
+                    let colour = match state {
+                        crate::progress::State::Running => accent,
+                        crate::progress::State::Done => draw::OK,
+                        crate::progress::State::Failed => draw::ERR,
+                    };
+                    segs.push((format!("   {note}"), colour));
+                }
                 if let Some(note) = self.update_note() {
                     segs.push((format!("   {note}"), draw::READ));
                 }

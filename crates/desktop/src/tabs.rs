@@ -699,6 +699,12 @@ impl App {
         extra_init: &str,
         private: bool,
     ) -> Result<(Box<dyn EngineView>, PageState)> {
+        // Trident is off until switched on (`:engine install trident`).
+        if crate::engines::resolve(provider, self.default_engine()).map(|p| p.id) == Ok("trident")
+            && !self.config.setting("engines.trident")
+        {
+            anyhow::bail!("Trident is off: :engine install trident turns it on");
+        }
         crate::engines::build(
             provider,
             &self.window,

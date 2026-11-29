@@ -35,6 +35,10 @@ impl App {
                     self.default_engine()
                 ));
             }
+            #[cfg(windows)]
+            ["install", name] => self.install_engine(name),
+            #[cfg(windows)]
+            ["remove", name] => self.remove_engine(name),
             ["default", name] => match super::resolve(name, self.default_engine()) {
                 Ok(provider) => {
                     self.config.engine = Some(provider.id.into());
@@ -47,7 +51,9 @@ impl App {
                 Err(error) => self.set_error(error),
             },
             [name] => self.switch_engine(name),
-            _ => self.set_error("usage: :engine [<provider> | default <provider>]"),
+            _ => self.set_error(
+                "usage: :engine [<provider> | default <provider> | install <name> | remove <name>]",
+            ),
         }
     }
 
@@ -69,6 +75,10 @@ impl App {
                 provider.capabilities.disable_javascript,
                 provider.capabilities.document_scripts && provider.capabilities.page_messages
             ));
+            #[cfg(windows)]
+            if let Some(state) = self.engine_state(provider.id) {
+                lines.push(format!("  {state}"));
+            }
             if provider.id == "servo" {
                 lines.push("  Not yet: extensions/uBlock, private or no-JS tabs, downloads, full IME. Own cookies and storage; a crashed page affects only its pane.".into());
             }
@@ -76,6 +86,8 @@ impl App {
         lines.extend([
             String::new(),
             "Only providers listed above can be selected. Gecko is not installed.".into(),
+            ":engine install <name> / :engine remove <name> adds or removes an optional engine."
+                .into(),
             ":engine blink selects the installed Blink provider (currently webview2).".into(),
             ":engine default <provider> changes new tabs; :engine <provider> reopens this pane."
                 .into(),

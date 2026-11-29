@@ -29,6 +29,8 @@ pub const AI: Rgb = (0xc6, 0x9c, 0xf6);
 pub const PRIVATE: Rgb = (0x9d, 0x7c, 0xd8);
 /// Error/failure messages in the status bar.
 pub const ERR: Rgb = (0xe0, 0x6c, 0x6c);
+/// Success (a finished download's `✓`): the same green as read mode.
+pub const OK: Rgb = READ;
 /// Warnings (`:warn`, a blocked pop-up on the bar): amber.
 pub const WARN: Rgb = (0xe0, 0xb0, 0x5c);
 /// Command-bar text-selection highlight.

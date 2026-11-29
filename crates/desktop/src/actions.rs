@@ -46,6 +46,7 @@ const SETTING_KEYS: &[&str] = &[
     "tabs.sleep",
     "tabs.unload",
     "tabs.hide_when_minimized",
+    "engines.trident",
     "term.mouse_reporting",
     "term.text_styles",
     "term.cursor_shape",

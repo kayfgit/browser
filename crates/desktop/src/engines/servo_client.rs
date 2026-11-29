@@ -3,8 +3,9 @@
 //! the browser drives it like any engine helper ([`crate::engines::remote`]).
 //!
 //! The helper is a build of the browser with the `servo-engine` feature. Found, in
-//! order: `BROWSER_SERVO_HOST` (a path), `browser-servo.exe` next to the browser, or
-//! the browser itself when it was built with Servo.
+//! order: `BROWSER_SERVO_HOST` (a path), the package `:engine install servo` unpacked
+//! (`engines::packages`), `browser-servo.exe` next to the browser, or the browser
+//! itself when it was built with Servo.
 use std::{path::PathBuf, rc::Rc};
 
 use anyhow::Context;
@@ -29,6 +30,9 @@ fn helper_exe() -> anyhow::Result<PathBuf> {
     if let Some(path) = std::env::var_os("BROWSER_SERVO_HOST") {
         return Ok(path.into());
     }
+    if let Some(installed) = super::packages::installed_exe(&super::packages::SERVO) {
+        return Ok(installed);
+    }
     let own = std::env::current_exe().context("the browser's own path")?;
     let beside = own.with_file_name("browser-servo.exe");
     if beside.is_file() {
@@ -37,7 +41,7 @@ fn helper_exe() -> anyhow::Result<PathBuf> {
     if cfg!(feature = "servo-engine") {
         return Ok(own);
     }
-    anyhow::bail!("Servo isn't installed: its helper (browser-servo.exe) isn't next to the browser")
+    anyhow::bail!("Servo isn't installed: :engine install servo downloads it")
 }
 
 fn spawn() -> anyhow::Result<remote::Process> {

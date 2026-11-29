@@ -18,9 +18,8 @@ include = [
     "../../target/vc-runtime/vcruntime140.dll",
     "../../target/vc-runtime/vcruntime140_1.dll",
 ]
-# Releases ship both engines. Plain `cargo build` stays WebView2-only: Servo takes
-# hours and many GB to compile (see run-servo.ps1 for local Servo builds).
-features = ["servo-engine"]
+# The installer is WebView2-only. Servo is a separate, optional package built by
+# .github/workflows/servo-package.yml and installed with `:engine install servo`.
 
 [package.metadata.wix]
 upgrade-guid = "48D6537F-B5B7-450F-BB2A-CA44F4275E40"
@@ -88,6 +87,8 @@ base64 = "0.22"
 flate2 = "1"
 tar = "0.4"
 png = "0.18.1"
+# Unpacking optional engine packages (`:engine install`); flate2 is already in the tree.
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
 
 [build-dependencies]
 # Pack the bundled extensions into the executable (see build.rs).
