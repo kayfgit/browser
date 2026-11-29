@@ -21,7 +21,7 @@ not with checkboxes in the installer, which stays small and silent.
   `servo-package.yml` attaches the Servo package to each release,
   `engines/packages.rs` installs it and keeps it matched to the browser's version, and
   Trident is the `engines.trident` setting (off by default).
-- PR D (the first-launch picker): not started.
+- PR D, the first-launch picker: done (`engines/picker.rs`, `:engine pick`).
 
 ## Today
 

@@ -66,6 +66,10 @@ pub(crate) struct Config {
     /// development, see `journal`) has been shown. State, like `seen_version`.
     #[serde(default)]
     pub(crate) logging_notice_seen: bool,
+    /// Whether the engine picker has been shown on a launch (`engines::picker`).
+    /// State, like `seen_version`.
+    #[serde(default)]
+    pub(crate) engine_picker_seen: bool,
     /// What the browser does about updates: `notify` or `off`; unset is `auto`
     /// (download in the background, install on quit). See `:update`.
     #[serde(default)]
@@ -109,6 +113,9 @@ pub(crate) struct EnginesConfig {
     /// Trident (Internet Explorer 11) can open pages.
     #[serde(default)]
     pub(crate) trident: Option<bool>,
+    /// The engine picker opens once, on the first launch that has it.
+    #[serde(default)]
+    pub(crate) picker_on_launch: Option<bool>,
 }
 
 /// The `[tabs]` table. Unset fields take their [`SETTINGS`] default (all on).
@@ -187,6 +194,11 @@ pub(crate) const SETTINGS: &[Setting] = &[
         key: "engines.trident",
         default: false,
         desc: "Trident (Internet Explorer 11's engine, for testing old sites) can open pages: :engine trident; also :engine install trident / remove trident",
+    },
+    Setting {
+        key: "engines.picker_on_launch",
+        default: true,
+        desc: "the engine picker (choose Servo / Trident) opens once on the first launch that has it; :engine pick opens it any time",
     },
     Setting {
         key: "term.mouse_reporting",
@@ -278,6 +290,7 @@ impl Config {
             "tabs.unload" => self.tabs.unload,
             "tabs.hide_when_minimized" => self.tabs.hide_when_minimized,
             "engines.trident" => self.engines.trident,
+            "engines.picker_on_launch" => self.engines.picker_on_launch,
             "term.mouse_reporting" => self.term.mouse_reporting,
             "term.text_styles" => self.term.text_styles,
             "term.cursor_shape" => self.term.cursor_shape,
@@ -304,6 +317,7 @@ impl Config {
             "tabs.unload" => &mut self.tabs.unload,
             "tabs.hide_when_minimized" => &mut self.tabs.hide_when_minimized,
             "engines.trident" => &mut self.engines.trident,
+            "engines.picker_on_launch" => &mut self.engines.picker_on_launch,
             "term.mouse_reporting" => &mut self.term.mouse_reporting,
             "term.text_styles" => &mut self.term.text_styles,
             "term.cursor_shape" => &mut self.term.cursor_shape,

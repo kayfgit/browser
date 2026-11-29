@@ -714,6 +714,8 @@ pub(crate) struct App {
     pub(crate) sleep_clock: crate::sleep::SleepClock,
     /// The browser's own running downloads (an update, an engine), for the status bar.
     pub(crate) transfers: crate::progress::Transfers,
+    /// The engines ticked on the open engine picker (`engines::picker`).
+    pub(crate) engine_picks: Vec<&'static str>,
     /// True while a session restore is placing its tabs: [`TabContent::Unloaded`](crate::tabs::TabContent::Unloaded) tabs
     /// stay unbuilt even as each one briefly becomes the active tab, so only the tabs
     /// actually on screen once the restore lands load their pages.
