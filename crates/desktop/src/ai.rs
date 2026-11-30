@@ -1430,6 +1430,7 @@ impl App {
             // A docs lookup is for the model; the chat only notes that it happened.
             let shown = match (c.name.as_str(), role) {
                 ("docs", AiRole::Ai) => "*(read the browser's docs)*".to_string(),
+                ("settings", AiRole::Ai) => "*(read the settings)*".to_string(),
                 _ => text.clone(),
             };
             visible.push(AiMessage { role, text: shown });

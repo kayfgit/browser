@@ -71,6 +71,8 @@ pub(crate) const BUILTIN_VERBS: &[&str] = &[
     "mutetab",
     "mt",
     "set",
+    "settings",
+    "options",
     "css",
     "scrollbar",
     "scrollbars",
@@ -216,6 +218,7 @@ pub(crate) const COMMANDS: &[&str] = &[
     "audio",
     "mutetab",
     "set",
+    "settings",
     "css",
     "video",
     "scrollbar",
@@ -484,16 +487,14 @@ impl App {
                 self.set_status(if self.mute { "audio muted" } else { "audio on" });
                 self.window.request_redraw();
             }
-            // `:set` lists the settings; `:set <key> [on|off|default]` changes one (no
-            // value flips it); `:set <key>?` says what it does. The same switches live
+            // `:set` lists the settings; `:set <key> [on|off|<number>|default]` changes
+            // one (no value flips a switch); `:set <key>?` says what it does. They live
             // in config.toml.
+            "settings" | "options" => self.open_settings_page(rest),
             "set" => {
                 let mut words = rest.split_whitespace();
                 match (words.next(), words.next()) {
-                    (None, _) => {
-                        let all = self.settings_summary();
-                        self.set_status(all);
-                    }
+                    (None, _) => self.open_settings_page(""),
                     (Some(key), value) => match self.apply_setting(key, value.unwrap_or("")) {
                         Ok(msg) => self.set_status(msg),
                         Err(e) => self.set_error(e),
@@ -938,6 +939,12 @@ pub(crate) fn arg_candidates(app: &App, verb: &str, prior: &[&str]) -> Option<Ve
         // `:search` takes any bang key; offer the common search engines.
         ("search", []) => own(SEARCH_ENGINES),
         ("readwidth", []) => own(&["full", "reset"]),
+        // `:set <Tab>` cycles the setting keys, then a switch's values.
+        ("set", []) => own(crate::config::SETTING_KEYS),
+        ("set", [key]) if crate::config::switch_spec(key).is_some() => {
+            own(&["on", "off", "default"])
+        }
+        ("set", [key]) if crate::config::number_spec(key).is_some() => own(&["default"]),
         ("help" | "commands", []) => crate::pages::help_topics(),
         // Saved profile names (plus the two always-there targets), so `:profile <Tab>`
         // cycles what you can actually switch to.

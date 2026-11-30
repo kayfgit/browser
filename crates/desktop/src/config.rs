@@ -93,8 +93,8 @@ pub(crate) struct Config {
     /// is [`default_buttons`]; an empty list hides them (`:buttons off`).
     #[serde(default)]
     pub(crate) buttons: Option<Vec<Button>>,
-    /// How wide read mode's text column is, in characters (`:readwidth`). Unset is
-    /// [`DEFAULT_READ_WIDTH`]; `0` uses the whole pane.
+    /// How wide read mode's text column is, in characters (`:readwidth`, the
+    /// `read.width` setting); `0` uses the whole pane.
     #[serde(default)]
     pub(crate) read_width: Option<u32>,
     /// The tab strip's optional behaviours (the `[tabs]` table). Each is one of the
@@ -183,12 +183,10 @@ pub(crate) struct TabsConfig {
     /// Tabs off screen much longer are unloaded, and reload when shown.
     #[serde(default)]
     pub(crate) unload: Option<bool>,
-    /// Minutes off screen before a tab sleeps; unset is
-    /// [`DEFAULT_SLEEP_MINS`](crate::sleep::DEFAULT_SLEEP_MINS).
+    /// Minutes off screen before a tab sleeps (`tabs.sleep_after`).
     #[serde(default)]
     pub(crate) sleep_after: Option<u32>,
-    /// Minutes off screen before a tab is unloaded; unset is
-    /// [`DEFAULT_UNLOAD_MINS`](crate::sleep::DEFAULT_UNLOAD_MINS).
+    /// Minutes off screen before a tab is unloaded (`tabs.unload_after`).
     #[serde(default)]
     pub(crate) unload_after: Option<u32>,
     /// Pages are told they're hidden while the browser is minimized.
@@ -197,147 +195,146 @@ pub(crate) struct TabsConfig {
 }
 
 /// One on/off setting: its `key` (`table.field`, as written in `config.toml`), its
-/// `default`, and what it does. The single list `:set`, the `:ai` assistant and the
-/// help read from: a new feature's switch is a field in [`Config`], an entry here,
-/// and an arm in [`Config::slot`] / [`Config::slot_mut`].
+/// `default`, and what it does.
 pub(crate) struct Setting {
     pub(crate) key: &'static str,
     pub(crate) default: bool,
     pub(crate) desc: &'static str,
 }
 
-pub(crate) const SETTINGS: &[Setting] = &[
-    Setting {
-        key: "tabs.lazy_load",
-        default: true,
-        desc: "restored tabs load only when first shown (off: every tab loads at launch)",
-    },
-    Setting {
-        key: "tabs.speaker",
-        default: true,
-        desc: "show a speaker on tabs playing sound, crossed out while muted",
-    },
-    Setting {
-        key: "tabs.hover_buttons",
-        default: true,
-        desc: "hovering a tab widens it and shows its close and mute buttons",
-    },
-    Setting {
-        key: "tabs.sleep",
-        default: true,
-        desc: "tabs you haven't looked at for 5 minutes go to sleep (scripts stop, memory freed) and wake exactly as they were; tabs playing sound stay awake ([tabs] sleep_after = minutes)",
-    },
-    Setting {
-        key: "tabs.unload",
-        default: true,
-        desc: "tabs you haven't looked at for 2 hours are unloaded and reload when you go back to them; never private tabs or tabs playing sound ([tabs] unload_after = minutes)",
-    },
-    Setting {
-        key: "tabs.hide_when_minimized",
-        default: false,
-        desc: "while the browser is minimized, pages are told they're hidden (like Chrome), so they slow their timers and animations and stop drawing; some sites refresh when you come back",
-    },
-    Setting {
-        key: "engines.trident",
-        default: false,
-        desc: "Trident (Internet Explorer 11's engine, for testing old sites) can open pages: :engine trident; also :engine install trident / remove trident",
-    },
-    Setting {
-        key: "engines.picker_on_launch",
-        default: true,
-        desc: "the engine picker (choose Servo / Trident) opens once on the first launch that has it; :engine pick opens it any time",
-    },
-    Setting {
-        key: "network.parallel_downloads",
-        default: true,
-        desc: "updates and engine downloads are fetched in pieces over 6 connections at once, several times faster where each single connection is slow (off: one connection)",
-    },
-    Setting {
-        key: "log.focus",
-        default: true,
-        desc: "the diagnostic log records which app is in front and which window holds the keyboard (program names only, never window titles), to track down keys going missing after switching back to the browser",
-    },
-    Setting {
-        key: "windows.detach",
-        default: true,
-        desc: ":detach (Ctrl+W d) moves the current tab or split into a window of its own; :attach (Ctrl+W a) sends it back where it came from; :focus N, Ctrl+W ] and [ move between windows",
-    },
-    Setting {
-        key: "windows.drag_detach",
-        default: true,
-        desc: "drag a tab out of the window and it detaches at once into a window of its own that follows the pointer; let go over another window's tab strip to put it there; Ctrl+drag inside a pane pulls just that pane out (needs windows.detach)",
-    },
-    Setting {
-        key: "cmdline.right_fills_suggestion",
-        default: true,
-        desc: "Right arrow at the end of the command line fills in the gray suggestion, like PowerShell and nushell (Tab and Ctrl+Right also do)",
-    },
-    Setting {
-        key: "term.mouse_reporting",
-        default: true,
-        desc: "terminal programs that read the mouse (htop, lazygit, vim) get clicks, drags and the wheel; Shift+drag still selects",
-    },
-    Setting {
-        key: "term.text_styles",
-        default: true,
-        desc: "terminals draw bold, italic, dim, underlined and struck-through text",
-    },
-    Setting {
-        key: "term.cursor_shape",
-        default: true,
-        desc: "the terminal cursor takes the shape programs ask for (bar, underline) and turns hollow when the terminal doesn't have the keyboard",
-    },
-    Setting {
-        key: "term.cursor_blink",
-        default: true,
-        desc: "the terminal cursor blinks, unless a program asks for a steady one",
-    },
-    Setting {
-        key: "term.clipboard_write",
-        default: true,
-        desc: "terminal programs can copy to the clipboard (nvim, tmux, also over SSH)",
-    },
-    Setting {
-        key: "term.visual_bell",
-        default: true,
-        desc: "the terminal flashes when a program rings the bell",
-    },
-    Setting {
-        key: "term.links",
-        default: true,
-        desc: "links in a terminal open in a new tab: Ctrl+click one, or label them all with s in copy mode (Ctrl+Shift+O while typing)",
-    },
-    Setting {
-        key: "term.search",
-        default: true,
-        desc: "/ in a terminal's copy mode searches its whole scrollback (n goes further back, N forward)",
-    },
-    Setting {
-        key: "term.bundled_conpty",
-        default: true,
-        desc: "new terminals use the bundled Microsoft ConPTY (what Windows Terminal ships): colour queries, styled underlines, faster output; off uses Windows' own console host",
-    },
-    Setting {
-        key: "term.shell_integration",
-        default: true,
-        desc: "terminals know where each prompt and command is: [ and ] jump between prompts in copy mode, Y copies a command's output, failed commands get a red mark (PowerShell and cmd are set up automatically)",
-    },
-    Setting {
-        key: "term.notify_done",
-        default: true,
-        desc: "a command that ran 5s+ finishing (or the bell) in a terminal you're not looking at marks its tab with ✓/✗/•, and flashes the taskbar when the browser isn't in front",
-    },
-    Setting {
-        key: "term.kitty_keyboard",
-        default: true,
-        desc: "terminal programs can use the kitty keyboard protocol (nvim, helix, fish): Ctrl+I apart from Tab, Ctrl+Shift chords, key releases",
-    },
-    Setting {
-        key: "term.ime",
-        default: true,
-        desc: "input methods (Japanese, Chinese, Korean IME, the emoji panel Win+.) type into terminals, with their window at the cursor",
-    },
-];
+/// One number setting: its `key`, `default`, the range it's kept in (`min..=max`),
+/// the `unit` it's counted in, and what it does.
+pub(crate) struct Number {
+    pub(crate) key: &'static str,
+    pub(crate) default: u32,
+    pub(crate) min: u32,
+    pub(crate) max: u32,
+    pub(crate) unit: &'static str,
+    pub(crate) desc: &'static str,
+}
+
+/// The one list of settings, which `:set`, the `:settings` page, the `:ai` assistant
+/// and the help all read. Each entry is its key, the [`Config`] field it's stored in,
+/// its default (and for a number its range and unit) and what it does; a new
+/// feature's setting is a field in its table plus one entry here.
+macro_rules! settings {
+    (
+        switches { $( $skey:literal ($($sf:ident).+) $sdef:literal, $sdesc:literal; )* }
+        numbers { $( $nkey:literal ($($nf:ident).+) $ndef:literal [$nmin:literal, $nmax:literal] $nunit:literal, $ndesc:literal; )* }
+    ) => {
+        /// Every on/off setting.
+        pub(crate) const SETTINGS: &[Setting] = &[
+            $( Setting { key: $skey, default: $sdef, desc: $sdesc }, )*
+        ];
+
+        /// Every number setting.
+        pub(crate) const NUMBERS: &[Number] = &[
+            $( Number { key: $nkey, default: $ndef, min: $nmin, max: $nmax, unit: $nunit, desc: $ndesc }, )*
+        ];
+
+        /// Every setting's key, switches then numbers (the `set` action offers these).
+        pub(crate) const SETTING_KEYS: &[&str] = &[ $( $skey, )* $( $nkey, )* ];
+
+        impl Config {
+            /// The stored value of switch `key` (`Some(None)` when unset), or `None`
+            /// for an unknown key.
+            fn slot(&self, key: &str) -> Option<Option<bool>> {
+                Some(match key {
+                    $( $skey => self$(.$sf)+, )*
+                    _ => return None,
+                })
+            }
+
+            fn slot_mut(&mut self, key: &str) -> Option<&mut Option<bool>> {
+                Some(match key {
+                    $( $skey => &mut self$(.$sf)+, )*
+                    _ => return None,
+                })
+            }
+
+            /// The stored value of number `key` (`Some(None)` when unset), or `None`
+            /// for an unknown key.
+            fn num_slot(&self, key: &str) -> Option<Option<u32>> {
+                Some(match key {
+                    $( $nkey => self$(.$nf)+, )*
+                    _ => return None,
+                })
+            }
+
+            fn num_slot_mut(&mut self, key: &str) -> Option<&mut Option<u32>> {
+                Some(match key {
+                    $( $nkey => &mut self$(.$nf)+, )*
+                    _ => return None,
+                })
+            }
+        }
+    };
+}
+
+settings! {
+    switches {
+        "tabs.lazy_load" (tabs.lazy_load) true,
+            "restored tabs load only when first shown (off: every tab loads at launch)";
+        "tabs.speaker" (tabs.speaker) true,
+            "show a speaker on tabs playing sound, crossed out while muted";
+        "tabs.hover_buttons" (tabs.hover_buttons) true,
+            "hovering a tab widens it and shows its close and mute buttons";
+        "tabs.sleep" (tabs.sleep) true,
+            "tabs you haven't looked at for 5 minutes go to sleep (scripts stop, memory freed) and wake exactly as they were; tabs playing sound stay awake ([tabs] sleep_after = minutes)";
+        "tabs.unload" (tabs.unload) true,
+            "tabs you haven't looked at for 2 hours are unloaded and reload when you go back to them; never private tabs or tabs playing sound ([tabs] unload_after = minutes)";
+        "tabs.hide_when_minimized" (tabs.hide_when_minimized) false,
+            "while the browser is minimized, pages are told they're hidden (like Chrome), so they slow their timers and animations and stop drawing; some sites refresh when you come back";
+        "engines.trident" (engines.trident) false,
+            "Trident (Internet Explorer 11's engine, for testing old sites) can open pages: :engine trident; also :engine install trident / remove trident";
+        "engines.picker_on_launch" (engines.picker_on_launch) true,
+            "the engine picker (choose Servo / Trident) opens once on the first launch that has it; :engine pick opens it any time";
+        "network.parallel_downloads" (network.parallel_downloads) true,
+            "updates and engine downloads are fetched in pieces over 6 connections at once, several times faster where each single connection is slow (off: one connection)";
+        "log.focus" (log.focus) true,
+            "the diagnostic log records which app is in front and which window holds the keyboard (program names only, never window titles), to track down keys going missing after switching back to the browser";
+        "windows.detach" (windows.detach) true,
+            ":detach (Ctrl+W d) moves the current tab or split into a window of its own; :attach (Ctrl+W a) sends it back where it came from; :focus N, Ctrl+W ] and [ move between windows";
+        "windows.drag_detach" (windows.drag_detach) true,
+            "drag a tab out of the window and it detaches at once into a window of its own that follows the pointer; let go over another window's tab strip to put it there; Ctrl+drag inside a pane pulls just that pane out (needs windows.detach)";
+        "cmdline.right_fills_suggestion" (cmdline.right_fills_suggestion) true,
+            "Right arrow at the end of the command line fills in the gray suggestion, like PowerShell and nushell (Tab and Ctrl+Right also do)";
+        "term.mouse_reporting" (term.mouse_reporting) true,
+            "terminal programs that read the mouse (htop, lazygit, vim) get clicks, drags and the wheel; Shift+drag still selects";
+        "term.text_styles" (term.text_styles) true,
+            "terminals draw bold, italic, dim, underlined and struck-through text";
+        "term.cursor_shape" (term.cursor_shape) true,
+            "the terminal cursor takes the shape programs ask for (bar, underline) and turns hollow when the terminal doesn't have the keyboard";
+        "term.cursor_blink" (term.cursor_blink) true,
+            "the terminal cursor blinks, unless a program asks for a steady one";
+        "term.clipboard_write" (term.clipboard_write) true,
+            "terminal programs can copy to the clipboard (nvim, tmux, also over SSH)";
+        "term.visual_bell" (term.visual_bell) true,
+            "the terminal flashes when a program rings the bell";
+        "term.links" (term.links) true,
+            "links in a terminal open in a new tab: Ctrl+click one, or label them all with s in copy mode (Ctrl+Shift+O while typing)";
+        "term.search" (term.search) true,
+            "/ in a terminal's copy mode searches its whole scrollback (n goes further back, N forward)";
+        "term.bundled_conpty" (term.bundled_conpty) true,
+            "new terminals use the bundled Microsoft ConPTY (what Windows Terminal ships): colour queries, styled underlines, faster output; off uses Windows' own console host";
+        "term.shell_integration" (term.shell_integration) true,
+            "terminals know where each prompt and command is: [ and ] jump between prompts in copy mode, Y copies a command's output, failed commands get a red mark (PowerShell and cmd are set up automatically)";
+        "term.notify_done" (term.notify_done) true,
+            "a command that ran 5s+ finishing (or the bell) in a terminal you're not looking at marks its tab with ✓/✗/•, and flashes the taskbar when the browser isn't in front";
+        "term.kitty_keyboard" (term.kitty_keyboard) true,
+            "terminal programs can use the kitty keyboard protocol (nvim, helix, fish): Ctrl+I apart from Tab, Ctrl+Shift chords, key releases";
+        "term.ime" (term.ime) true,
+            "input methods (Japanese, Chinese, Korean IME, the emoji panel Win+.) type into terminals, with their window at the cursor";
+    }
+    numbers {
+        "tabs.sleep_after" (tabs.sleep_after) 5 [1, 10080] "minutes",
+            "how long a tab stays off screen before it goes to sleep (tabs.sleep)";
+        "tabs.unload_after" (tabs.unload_after) 120 [1, 43200] "minutes",
+            "how long a tab stays off screen before it's unloaded (tabs.unload)";
+        "read.width" (read_width) 90 [0, 1000] "characters",
+            "how wide read mode's text column is; 0 uses the whole pane (also :readwidth)";
+    }
+}
 
 /// Parse a setting's value as typed: `on`/`off` (and `true`/`false`, `yes`/`no`,
 /// `1`/`0`), or `default` (→ `None`, back to the built-in default).
@@ -350,101 +347,124 @@ pub(crate) fn parse_switch(value: &str) -> Result<Option<bool>, String> {
     }
 }
 
+/// Parse a number setting's value as typed (`20000`, `20_000`, `20,000`), or
+/// `default` (→ `None`). Checked against the setting's range.
+pub(crate) fn parse_number(spec: &Number, value: &str) -> Result<Option<u32>, String> {
+    let v = value.trim().to_ascii_lowercase();
+    if matches!(v.as_str(), "default" | "reset") {
+        return Ok(None);
+    }
+    let digits: String = v.chars().filter(|c| !matches!(c, '_' | ',')).collect();
+    let n: u32 = digits
+        .parse()
+        .map_err(|_| format!("{value:?} isn't a number or default"))?;
+    check_range(spec, n)?;
+    Ok(Some(n))
+}
+
+/// Whether `n` is in number setting `spec`'s range, with the range in the error.
+fn check_range(spec: &Number, n: u32) -> Result<(), String> {
+    if n < spec.min || n > spec.max {
+        return Err(format!(
+            "{} is between {} and {} {}",
+            spec.key, spec.min, spec.max, spec.unit
+        ));
+    }
+    Ok(())
+}
+
+/// The number setting `key`, if there is one.
+pub(crate) fn number_spec(key: &str) -> Option<&'static Number> {
+    NUMBERS.iter().find(|n| n.key == key)
+}
+
+/// The switch `key`, if there is one.
+pub(crate) fn switch_spec(key: &str) -> Option<&'static Setting> {
+    SETTINGS.iter().find(|s| s.key == key)
+}
+
+/// What setting `key` does, switch or number.
+pub(crate) fn describe(key: &str) -> Option<&'static str> {
+    switch_spec(key)
+        .map(|s| s.desc)
+        .or_else(|| number_spec(key).map(|n| n.desc))
+}
+
 impl Config {
-    /// The stored value of setting `key` (`Some(None)` when unset), or `None` for an
-    /// unknown key.
-    fn slot(&self, key: &str) -> Option<Option<bool>> {
-        Some(match key {
-            "tabs.lazy_load" => self.tabs.lazy_load,
-            "tabs.speaker" => self.tabs.speaker,
-            "tabs.hover_buttons" => self.tabs.hover_buttons,
-            "tabs.sleep" => self.tabs.sleep,
-            "tabs.unload" => self.tabs.unload,
-            "tabs.hide_when_minimized" => self.tabs.hide_when_minimized,
-            "engines.trident" => self.engines.trident,
-            "engines.picker_on_launch" => self.engines.picker_on_launch,
-            "network.parallel_downloads" => self.network.parallel_downloads,
-            "log.focus" => self.log.focus,
-            "windows.detach" => self.windows.detach,
-            "windows.drag_detach" => self.windows.drag_detach,
-            "cmdline.right_fills_suggestion" => self.cmdline.right_fills_suggestion,
-            "term.mouse_reporting" => self.term.mouse_reporting,
-            "term.text_styles" => self.term.text_styles,
-            "term.cursor_shape" => self.term.cursor_shape,
-            "term.cursor_blink" => self.term.cursor_blink,
-            "term.clipboard_write" => self.term.clipboard_write,
-            "term.visual_bell" => self.term.visual_bell,
-            "term.links" => self.term.links,
-            "term.search" => self.term.search,
-            "term.bundled_conpty" => self.term.bundled_conpty,
-            "term.shell_integration" => self.term.shell_integration,
-            "term.notify_done" => self.term.notify_done,
-            "term.kitty_keyboard" => self.term.kitty_keyboard,
-            "term.ime" => self.term.ime,
-            _ => return None,
-        })
-    }
-
-    fn slot_mut(&mut self, key: &str) -> Option<&mut Option<bool>> {
-        Some(match key {
-            "tabs.lazy_load" => &mut self.tabs.lazy_load,
-            "tabs.speaker" => &mut self.tabs.speaker,
-            "tabs.hover_buttons" => &mut self.tabs.hover_buttons,
-            "tabs.sleep" => &mut self.tabs.sleep,
-            "tabs.unload" => &mut self.tabs.unload,
-            "tabs.hide_when_minimized" => &mut self.tabs.hide_when_minimized,
-            "engines.trident" => &mut self.engines.trident,
-            "engines.picker_on_launch" => &mut self.engines.picker_on_launch,
-            "network.parallel_downloads" => &mut self.network.parallel_downloads,
-            "log.focus" => &mut self.log.focus,
-            "windows.detach" => &mut self.windows.detach,
-            "windows.drag_detach" => &mut self.windows.drag_detach,
-            "cmdline.right_fills_suggestion" => &mut self.cmdline.right_fills_suggestion,
-            "term.mouse_reporting" => &mut self.term.mouse_reporting,
-            "term.text_styles" => &mut self.term.text_styles,
-            "term.cursor_shape" => &mut self.term.cursor_shape,
-            "term.cursor_blink" => &mut self.term.cursor_blink,
-            "term.clipboard_write" => &mut self.term.clipboard_write,
-            "term.visual_bell" => &mut self.term.visual_bell,
-            "term.links" => &mut self.term.links,
-            "term.search" => &mut self.term.search,
-            "term.bundled_conpty" => &mut self.term.bundled_conpty,
-            "term.shell_integration" => &mut self.term.shell_integration,
-            "term.notify_done" => &mut self.term.notify_done,
-            "term.kitty_keyboard" => &mut self.term.kitty_keyboard,
-            "term.ime" => &mut self.term.ime,
-            _ => return None,
-        })
-    }
-
     /// Setting `key`'s effective value: what's stored, else its default. Unknown keys
-    /// read as on, so a typo in the code can't silently switch a feature off (the
-    /// test below keeps every key known).
+    /// read as on, so a typo in the code can't silently switch a feature off (a test
+    /// keeps every key the code asks for known).
     pub(crate) fn setting(&self, key: &str) -> bool {
-        let default = SETTINGS
-            .iter()
-            .find(|s| s.key == key)
-            .is_none_or(|s| s.default);
+        let default = switch_spec(key).is_none_or(|s| s.default);
         self.slot(key).flatten().unwrap_or(default)
     }
 
-    /// Store setting `key` (`None` = back to its default).
+    /// Number setting `key`'s effective value: what's stored (kept in its range, in
+    /// case the file was edited by hand), else its default. A test keeps every key the
+    /// code asks for known; an unknown one reads as 0.
+    pub(crate) fn number(&self, key: &str) -> u32 {
+        let Some(spec) = number_spec(key) else {
+            debug_assert!(false, "unknown number setting {key}");
+            return 0;
+        };
+        self.num_slot(key)
+            .flatten()
+            .map_or(spec.default, |n| n.clamp(spec.min, spec.max))
+    }
+
+    /// Store switch `key` (`None` = back to its default).
     pub(crate) fn set_setting(&mut self, key: &str, value: Option<bool>) -> Result<(), String> {
-        let known = SETTINGS.iter().any(|s| s.key == key);
+        let known = switch_spec(key).is_some();
         match self.slot_mut(key).filter(|_| known) {
             Some(slot) => {
                 *slot = value;
                 Ok(())
             }
-            None => Err(format!(
-                "no setting {key:?} — try {}",
-                SETTINGS
-                    .iter()
-                    .map(|s| s.key)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )),
+            None => Err(unknown_key(key)),
         }
+    }
+
+    /// Store number `key` (`None` = back to its default). Out of range is an error.
+    pub(crate) fn set_number(&mut self, key: &str, value: Option<u32>) -> Result<(), String> {
+        let spec = number_spec(key).ok_or_else(|| unknown_key(key))?;
+        if let Some(n) = value {
+            check_range(spec, n)?;
+        }
+        *self.num_slot_mut(key).ok_or_else(|| unknown_key(key))? = value;
+        Ok(())
+    }
+
+    /// Setting `key`'s value as `:set` shows it: `on`/`off`, or the number.
+    pub(crate) fn value_text(&self, key: &str) -> Option<String> {
+        if switch_spec(key).is_some() {
+            Some(if self.setting(key) { "on" } else { "off" }.to_string())
+        } else {
+            number_spec(key).map(|_| self.number(key).to_string())
+        }
+    }
+
+    /// Whether setting `key` is at its default (nothing stored).
+    pub(crate) fn is_default(&self, key: &str) -> bool {
+        match (self.slot(key), self.num_slot(key)) {
+            (Some(v), _) => v.is_none(),
+            (_, Some(v)) => v.is_none(),
+            _ => true,
+        }
+    }
+}
+
+/// The error for a key that isn't a setting, with the ones in the same table to try.
+pub(crate) fn unknown_key(key: &str) -> String {
+    let table = format!("{}.", key.split('.').next().unwrap_or(key));
+    let near: Vec<&str> = SETTING_KEYS
+        .iter()
+        .copied()
+        .filter(|k| k.starts_with(&table))
+        .collect();
+    if near.is_empty() {
+        format!("no setting {key:?} — :settings lists them all")
+    } else {
+        format!("no setting {key:?} — try {}", near.join(", "))
     }
 }
 
@@ -490,17 +510,108 @@ mod settings_tests {
         assert_eq!(parse_switch(" default "), Ok(None));
         assert!(parse_switch("maybe").is_err());
     }
+
+    #[test]
+    fn every_number_is_stored_ranged_and_defaults_apply() {
+        let mut c = Config::default();
+        for n in NUMBERS {
+            assert!(c.num_slot(n.key).is_some(), "{} has no field", n.key);
+            assert!(n.min <= n.default && n.default <= n.max, "{} range", n.key);
+            assert_eq!(c.number(n.key), n.default, "{} default", n.key);
+            c.set_number(n.key, Some(n.max)).unwrap();
+            assert_eq!(c.number(n.key), n.max, "{} set", n.key);
+            assert!(!c.is_default(n.key));
+            if n.max < u32::MAX {
+                assert!(c.set_number(n.key, Some(n.max + 1)).is_err(), "{}", n.key);
+            }
+            c.set_number(n.key, None).unwrap();
+            assert_eq!(c.number(n.key), n.default, "{} reset", n.key);
+            assert!(c.is_default(n.key));
+        }
+        assert!(c.set_number("tabs.nope", Some(1)).is_err());
+        // A hand-edited out-of-range value is kept in range when read.
+        c.tabs.sleep_after = Some(0);
+        assert_eq!(c.number("tabs.sleep_after"), 1);
+    }
+
+    #[test]
+    fn numbers_parse_like_people_type_them() {
+        let spec = number_spec("tabs.unload_after").unwrap();
+        assert_eq!(parse_number(spec, "240"), Ok(Some(240)));
+        assert_eq!(parse_number(spec, "1_000"), Ok(Some(1000)));
+        assert_eq!(parse_number(spec, "1,000"), Ok(Some(1000)));
+        assert_eq!(parse_number(spec, "default"), Ok(None));
+        assert!(parse_number(spec, "0").is_err());
+        assert!(parse_number(spec, "lots").is_err());
+    }
+
+    #[test]
+    fn keys_are_unique_and_lowercase_table_dot_field() {
+        let mut seen = std::collections::HashSet::new();
+        for k in SETTING_KEYS {
+            assert!(seen.insert(*k), "{k} twice");
+            let (table, field) = k.split_once('.').expect(k);
+            assert!(!table.is_empty() && !field.is_empty(), "{k}");
+            assert!(
+                k.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._".contains(c)),
+                "{k}"
+            );
+        }
+        assert_eq!(SETTING_KEYS.len(), SETTINGS.len() + NUMBERS.len());
+    }
+
+    /// Every `setting("…")` / `number("…")` the code asks for is a known key, so a
+    /// typo can't quietly read a default forever.
+    #[test]
+    fn the_code_only_asks_for_known_keys() {
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(p);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut files,
+        );
+        let mut asked = 0;
+        for f in files {
+            let text = std::fs::read_to_string(&f).unwrap();
+            for (call, known) in [
+                (
+                    ".setting(\"",
+                    &SETTINGS.iter().map(|s| s.key).collect::<Vec<_>>(),
+                ),
+                (
+                    ".number(\"",
+                    &NUMBERS.iter().map(|n| n.key).collect::<Vec<_>>(),
+                ),
+            ] {
+                for (i, _) in text.match_indices(call) {
+                    let rest = &text[i + call.len()..];
+                    let key = &rest[..rest.find('"').unwrap()];
+                    asked += 1;
+                    assert!(known.contains(&key), "{}: unknown key {key:?}", f.display());
+                }
+            }
+        }
+        assert!(asked > 20, "found only {asked} lookups");
+    }
 }
 
-/// Read mode's default text column: lines past ~90 characters get hard to follow.
-pub(crate) const DEFAULT_READ_WIDTH: u32 = 90;
-
 impl Config {
-    /// The read view's column width in characters, or `None` for the whole pane.
+    /// The read view's column width in characters (`read.width`, at least 20), or
+    /// `None` for the whole pane.
     pub(crate) fn read_max_chars(&self) -> Option<u32> {
-        match self.read_width.unwrap_or(DEFAULT_READ_WIDTH) {
+        match self.number("read.width") {
             0 => None,
-            n => Some(n),
+            n => Some(n.max(20)),
         }
     }
 }
