@@ -71,7 +71,7 @@ or back into its split); built as separate PRs, the refactor first and on its ow
   - A detached terminal's output repaints its own window; tabs on screen in any window
     count as on screen (tab sleep, terminal activity marks).
   - For now: `:w` saves every window's entries (first window first) and they all reopen in
-    the first window, which keeps its own size and place; `U` / `R` say they're unavailable
+    the first window, which keeps its own size and place; `u` / `Ctrl+R` say they're unavailable
     while a window is detached. Both are step 4.
   - Checked with real input: detaching a page and a running terminal (output from before
     and typing after), hints in a detached window, `:focus`, `Ctrl+W ]`, Alt+Tab, output
@@ -134,7 +134,7 @@ or back into its split); built as separate PRs, the refactor first and on its ow
   `focus_trace` (one root window).
 - `session.rs` saves one `window: Option<WindowGeom>` and one `windows: Vec<String>`
   (encoded pane trees).
-- `layout.rs` (undo/redo of layout changes, `U` / `R`) records changes to that one strip,
+- `layout.rs` (undo/redo of layout changes, `u` / `Ctrl+R`) records changes to that one strip,
   by `TabId`.
 
 ## Design
@@ -246,9 +246,9 @@ operations needed (`swap_leaves`, pruning, the encode/decode used by sessions); 
 
 ### Undo
 
-`:detach` and `:attach` are layout changes, so `U` / `R` undo and redo them. `layout.rs`
+`:detach` and `:attach` are layout changes, so `u` / `Ctrl+R` undo and redo them. `layout.rs`
 snapshots grow from "one strip" to "every frame's strip, plus origins". Reopening a
-closed detached window after `U` needs the frame recreated. That's allowed to come last
+closed detached window after `u` needs the frame recreated. That's allowed to come last
 (step 4), and until then detach/attach are simply not undoable.
 
 ### Sessions

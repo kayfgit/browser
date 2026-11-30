@@ -346,6 +346,8 @@ impl App {
                 }
                 // Reopen the last closed tab (the familiar browser shortcut).
                 KeyCode::KeyT if self.modifiers.shift_key() => self.reopen_closed(),
+                // Redo what `u` undid (vim's Ctrl+R).
+                KeyCode::KeyR if !self.modifiers.shift_key() => self.redo_layout(),
                 // Page source and developer tools (Ctrl+U itself scrolls, below).
                 KeyCode::KeyU if self.modifiers.shift_key() => self.view_source_active(),
                 KeyCode::KeyI if self.modifiers.shift_key() => self.inspect_active(),
@@ -387,8 +389,9 @@ impl App {
                 // Horizontal page scroll (H/L are history back/forward).
                 "h" => self.scroll_x(-80),
                 "l" => self.scroll_x(80),
-                // Reopen the last closed tab (vim-style undo; also Ctrl+Shift+T).
-                "u" => self.reopen_closed(),
+                // Undo the last change to the tabs and layout, whatever it was: an opened
+                // or closed tab, a split, a pane move, a tab move… (vim's `u`; `Ctrl+R` redoes).
+                "u" => self.undo_layout(),
                 // `g` arms the `gg` prefix (handled at the top of `key_normal`).
                 "g" => self.pending_prefix = Some((KeyPrefix::Go, std::time::Instant::now())),
                 "G" => self.scroll_edge(true),
@@ -440,9 +443,6 @@ impl App {
                 "r" => self.reload_active(),
                 // Hide / show the HUD (tab strip or sidebar + command bar).
                 ";" => self.toggle_hud(),
-                // Undo / redo the last layout change (close, split, pane move, …).
-                "U" => self.undo_layout(),
-                "R" => self.redo_layout(),
                 // On an AI tab, H/L step through saved chats; elsewhere they're
                 // page history (back/forward).
                 "H" => {
