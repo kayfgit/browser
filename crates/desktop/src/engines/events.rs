@@ -43,6 +43,7 @@ pub(crate) fn decode_page_message(body: &str) -> Option<UserEvent> {
         // Esc reached the page in Normal mode: give the keyboard back to the shell.
         "reclaim" => UserEvent::ReclaimNormal,
         "pane-click" => UserEvent::PaneClick,
+        "pane-drag" => UserEvent::PaneDrag,
         "hint-exit" => UserEvent::ExitHint,
         "hint-edit" => UserEvent::HintEdit,
         "scroll-selected" => UserEvent::ScrollSelected,
@@ -173,6 +174,11 @@ impl App {
                     self.click_away_from_bar(false);
                     self.focus_pane_click(index);
                 }
+                None
+            }
+            UserEvent::PaneDrag => {
+                crate::journal::log("mouse", format!("Ctrl+drag out of the page of tab {index}"));
+                self.begin_pane_carry(index);
                 None
             }
             UserEvent::UrlChanged { record } => {

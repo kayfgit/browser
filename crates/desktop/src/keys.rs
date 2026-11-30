@@ -183,7 +183,7 @@ impl App {
                 // opens an empty one,
                 // `a` sends a detached window's tabs back, `]` / `[` move the keyboard
                 // to the next / previous window.
-                KeyCode::KeyD => self.detach(),
+                KeyCode::KeyD => self.detach(false),
                 KeyCode::KeyN => self.new_window(),
                 KeyCode::KeyA => self.attach(None),
                 KeyCode::BracketRight => self.cycle_window(1),

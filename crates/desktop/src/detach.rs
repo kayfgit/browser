@@ -16,7 +16,8 @@ use std::rc::Rc;
 use anyhow::Context;
 use tao::event_loop::EventLoopWindowTarget;
 
-use crate::frame::{self, Frame, FrameRequest, Origin, Strip};
+use crate::frame::{self, Frame, FrameRequest, Origin, PaneOrigin, Strip};
+use crate::panes::PaneNode;
 use crate::{App, ModeKind, UserEvent};
 
 /// How far down and right of its window a detached window opens, in physical px.
@@ -24,6 +25,9 @@ const DETACH_OFFSET: i32 = 40;
 /// Where a tab pulled out of the window holds its new window: this far in from its
 /// top-left corner (physical px), about where its own tab sits in the new strip.
 const DROP_GRAB: (i32, i32) = (60, 12);
+/// How far (physical px) a Ctrl+pressed pane must be dragged before it comes out of
+/// its window, so a Ctrl+click stays a click.
+const PANE_DRAG_START: f64 = 24.0;
 
 impl App {
     /// The window whose OS window is `id`.
@@ -189,24 +193,28 @@ impl App {
         }
     }
 
-    /// `:detach` (`Ctrl+W d`): move the active strip entry into a new window. The
-    /// window is made once this event is done ([`run_frame_requests`](Self::run_frame_requests)).
-    pub(crate) fn detach(&mut self) {
+    /// `:detach` (`Ctrl+W d`): move the focused pane into a new window: out of its split
+    /// if it's in one (the split closes up), else its whole tab. `:detach!` (`whole`)
+    /// always takes the whole strip entry, split and all. The window is made once this
+    /// event is done ([`run_frame_requests`](Self::run_frame_requests)).
+    pub(crate) fn detach(&mut self, whole: bool) {
         if !self.config.setting("windows.detach") {
             self.set_status("detaching is switched off (:set windows.detach on)");
             return;
         }
-        if self.active_entry().is_none() {
+        let Some(e) = self.active_entry() else {
             self.set_status("nothing to detach");
             return;
-        }
-        if self.entries.len() < 2 {
+        };
+        let pane = !whole && matches!(self.entries[e], PaneNode::Split { .. });
+        if !pane && self.entries.len() < 2 {
             self.set_status("this is the window's only tab: open another first");
             return;
         }
         self.frame_requests.push(FrameRequest::Detach {
             at: None,
             carry: false,
+            pane,
         });
     }
 
@@ -364,6 +372,7 @@ impl App {
             self.frame_requests.push(FrameRequest::Detach {
                 at: Some(at),
                 carry: true,
+                pane: false,
             });
         } else {
             let Ok(p) = self.window.outer_position() else {
@@ -377,6 +386,57 @@ impl App {
         self.set_status(
             "let go to leave the window here, or over a tab strip to put the tab there",
         );
+    }
+
+    /// A pane Ctrl+dragged (`tab`, in this window): take it out of its split into a
+    /// window that follows the pointer; a tab that isn't split goes whole, the way
+    /// dragging it from the tab strip does.
+    pub(crate) fn begin_pane_carry(&mut self, tab: usize) {
+        if !(self.config.setting("windows.drag_detach") && self.config.setting("windows.detach"))
+            || self.carry.is_some()
+        {
+            return;
+        }
+        let Some(e) = self.entries.iter().position(|t| t.contains_leaf(tab)) else {
+            return;
+        };
+        self.frames[self.focused].pane_drag = None;
+        self.frames[self.focused].tab_drag = None;
+        if !matches!(self.entries[e], PaneNode::Split { .. }) {
+            return self.begin_carry(e);
+        }
+        let Some(at) = frame::cursor_on_screen() else {
+            return;
+        };
+        self.active = Some(tab);
+        self.pane_focus.remember(tab);
+        crate::journal::log(
+            "window",
+            format!("pane of tab {tab} pulled out of its split"),
+        );
+        self.frame_requests.push(FrameRequest::Detach {
+            at: Some(at),
+            carry: true,
+            pane: true,
+        });
+        self.set_status(
+            "let go to leave the window here, or over a tab strip to put the pane there",
+        );
+    }
+
+    /// The pointer moved during a Ctrl+press on a native pane: far enough, and the
+    /// pane comes out (see [`begin_pane_carry`](Self::begin_pane_carry)).
+    pub(crate) fn pane_drag_move(&mut self, x: f64, y: f64) {
+        let Some((tab, (sx, sy))) = self.frames[self.focused].pane_drag else {
+            return;
+        };
+        if !frame::left_button_down() {
+            self.frames[self.focused].pane_drag = None;
+            return;
+        }
+        if (x - sx).hypot(y - sy) >= PANE_DRAG_START {
+            self.begin_pane_carry(tab);
+        }
     }
 
     /// Where letting the carried window `k` go at `at` would put its tab: the window
@@ -451,8 +511,8 @@ impl App {
     pub(crate) fn run_frame_requests(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
         for request in std::mem::take(&mut self.frame_requests) {
             match request {
-                FrameRequest::Detach { at, carry } => {
-                    if let Err(e) = self.detach_now(target, at, carry) {
+                FrameRequest::Detach { at, carry, pane } => {
+                    if let Err(e) = self.detach_now(target, at, carry, pane) {
                         self.set_error(format!("couldn't detach: {e:#}"));
                     }
                 }
@@ -521,9 +581,26 @@ impl App {
         target: &EventLoopWindowTarget<UserEvent>,
         at: Option<(i32, i32)>,
         carry: bool,
+        pane: bool,
     ) -> anyhow::Result<()> {
         let e = self.active_entry().context("nothing to detach")?;
-        anyhow::ensure!(self.entries.len() >= 2, "it's the window's only tab");
+        // One pane out of a split: where it sat, so `:attach` can split it back in.
+        let pane_origin = if pane {
+            let a = self.active.context("no focused pane")?;
+            let (dir, ratio, first, neighbor) = self.entries[e]
+                .parent_of(a)
+                .context("the pane isn't in a split")?;
+            Some(PaneOrigin {
+                tab: self.tabs[a].id,
+                neighbor: self.tabs[neighbor].id,
+                dir,
+                ratio,
+                first,
+            })
+        } else {
+            anyhow::ensure!(self.entries.len() >= 2, "it's the window's only tab");
+            None
+        };
         let mut frame = self.open_frame(target, !carry)?;
         // Dropped there: the window opens under the pointer, as if held by its tab.
         if let Some((x, y)) = at {
@@ -538,24 +615,40 @@ impl App {
         frame.origin = Some(Origin {
             frame: self.frames[self.focused].id,
             index: e,
+            pane: pane_origin,
         });
 
         // Its pages move first: if one can't, nothing has changed yet.
         let mut tabs = Vec::new();
-        self.entries[e].leaves(&mut tabs);
+        match (pane_origin, self.active) {
+            (Some(_), Some(a)) => tabs.push(a),
+            _ => self.entries[e].leaves(&mut tabs),
+        }
         self.move_pages(
             &tabs,
             frame::handle_of(&window),
             frame::handle_of(&self.window),
         )?;
 
-        let tree = self.entries.remove(e);
-        let active = self
-            .active
-            .filter(|a| tabs.contains(a))
-            .unwrap_or_else(|| tree.first_leaf());
-        let stay = e.min(self.entries.len() - 1);
-        self.active = Some(self.pane_focus.target(&self.entries[stay]));
+        let tree = match (pane_origin, self.active) {
+            // The pane leaves its split, which closes up around the gap.
+            (Some(_), Some(a)) => {
+                let split = std::mem::replace(&mut self.entries[e], PaneNode::Leaf(a));
+                if let Some(rest) = split.prune(a) {
+                    self.entries[e] = rest;
+                }
+                self.active = Some(self.pane_focus.target(&self.entries[e]));
+                PaneNode::Leaf(a)
+            }
+            _ => {
+                let tree = self.entries.remove(e);
+                let stay = e.min(self.entries.len() - 1);
+                self.active = Some(self.pane_focus.target(&self.entries[stay]));
+                tree
+            }
+        };
+        let active = tabs.first().copied().filter(|_| pane_origin.is_some());
+        let active = active.unwrap_or_else(|| tree.first_leaf());
         frame.strip = Some(Strip {
             entries: vec![tree],
             active: Some(active),
@@ -651,9 +744,36 @@ impl App {
             return;
         }
         self.leave_mode_for_frame_switch();
-        let entries = std::mem::take(&mut self.entries);
+        let mut entries = std::mem::take(&mut self.entries);
         let active = self.active.take();
         let count = entries.len();
+        let mut index = index;
+        let mut placed_pane = false;
+        // A pane detached from a split goes back into it, beside the same neighbour,
+        // if both are still around and it's still a pane on its own here.
+        let pane = origin.and_then(|o| o.pane).filter(|_| index.is_some());
+        if let Some(p) = pane {
+            let alone = entries
+                .iter()
+                .position(|t| matches!(t, PaneNode::Leaf(i) if self.tabs[*i].id == p.tab));
+            let neighbor = self.tabs.iter().position(|t| t.id == p.neighbor);
+            if let (Some(oi), Some(ni)) = (alone, neighbor) {
+                if let Some(strip) = self.frames[dest].strip.as_mut() {
+                    if let Some(at) = strip.entries.iter().position(|t| t.contains_leaf(ni)) {
+                        let PaneNode::Leaf(pane_tab) = entries.remove(oi) else {
+                            unreachable!("matched a leaf above");
+                        };
+                        let tree = std::mem::replace(&mut strip.entries[at], PaneNode::Leaf(ni));
+                        strip.entries[at] =
+                            tree.insert_split_beside(ni, p.dir, pane_tab, p.ratio, p.first);
+                        strip.active = Some(pane_tab);
+                        placed_pane = true;
+                        // Anything opened in the detached window since follows as tabs.
+                        index = Some(at + 1);
+                    }
+                }
+            }
+        }
         if let Some(strip) = self.frames[dest].strip.as_mut() {
             let at = index
                 .unwrap_or(strip.entries.len())
@@ -661,7 +781,9 @@ impl App {
             for (j, tree) in entries.into_iter().enumerate() {
                 strip.entries.insert(at + j, tree);
             }
-            strip.active = active.or(strip.active);
+            if !placed_pane {
+                strip.active = active.or(strip.active);
+            }
         }
         self.swap_strip(dest);
         self.remove_frame(me);

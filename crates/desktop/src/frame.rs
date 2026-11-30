@@ -105,12 +105,30 @@ pub(crate) struct Strip {
 }
 
 /// Where a detached window's content goes back to on `:attach`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Origin {
     /// The window it came from, by [`Frame::id`].
     pub(crate) frame: u64,
     /// Its place in that window's tab strip.
     pub(crate) index: usize,
+    /// When one pane of a split was detached: how to split it back in.
+    pub(crate) pane: Option<PaneOrigin>,
+}
+
+/// Where a single detached pane sat in its split: beside `neighbor`, in a `dir` split,
+/// first (left / top) or not, with the first child's share `ratio`. By [`TabId`], which
+/// survive tabs opening and closing in the meantime.
+///
+/// [`TabId`]: crate::layout::TabId
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PaneOrigin {
+    /// The pane that was detached.
+    pub(crate) tab: crate::layout::TabId,
+    /// A pane it was split beside (in the other half of its split).
+    pub(crate) neighbor: crate::layout::TabId,
+    pub(crate) dir: crate::panes::SplitDir,
+    pub(crate) ratio: f32,
+    pub(crate) first: bool,
 }
 
 /// Work that needs the event loop to create a window, done right after the event
@@ -120,7 +138,12 @@ pub(crate) enum FrameRequest {
     /// `:detach`, or a tab pulled out of its window: move the focused window's active
     /// strip entry into a new window, with its top-left near `at` (screen px) if given.
     /// `carry`: the window follows the pointer until it's let go (`App::carry`).
-    Detach { at: Option<(i32, i32)>, carry: bool },
+    /// `pane`: in a split, only the focused pane goes (the split closes up).
+    Detach {
+        at: Option<(i32, i32)>,
+        carry: bool,
+        pane: bool,
+    },
     /// `:newwindow`: open an empty window.
     New,
 }
@@ -159,6 +182,9 @@ pub(crate) struct Frame {
     /// A tab being dragged along the tab strip (or the sidebar) to reorder it. Set on
     /// a press on a tab, cleared on release.
     pub(crate) tab_drag: Option<crate::tabs::TabDrag>,
+    /// A Ctrl+press on a native pane (`tab`, at window pixels): moving far enough takes
+    /// the pane out into a window of its own (see `detach.rs`).
+    pub(crate) pane_drag: Option<(usize, (f64, f64))>,
     /// This window went fullscreen because a page entered HTML fullscreen (YouTube's
     /// button), so the page leaving fullscreen exits it again, without undoing a
     /// fullscreen set by hand with `:f`.
@@ -194,6 +220,7 @@ impl Frame {
             button_hover: None,
             tab_hover: None,
             tab_drag: None,
+            pane_drag: None,
             fs_from_page: false,
             last_focus_gain: Instant::now(),
             has_focus: true,

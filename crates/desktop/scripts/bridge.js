@@ -152,6 +152,22 @@
     if (window.__mode && window.__mode !== 'normal') return;
     if (classify(origin(e)) === 'ctrl') { __ctrlPressAt = Date.now(); post('page-hold'); }
   }, true);
+  // Ctrl+drag takes this pane out into a window of its own (`:detach` by mouse; see
+  // the shell's detach.rs): a press with Ctrl held that then moves far enough tells
+  // the shell once, and the shell follows the pointer from there. A Ctrl+click that
+  // doesn't move (open a link in a new tab) stays a click.
+  var __paneDrag = null;
+  document.addEventListener('pointerdown', function (e) {
+    __paneDrag = (e.isTrusted && e.button === 0 && e.ctrlKey) ? { x: e.screenX, y: e.screenY } : null;
+  }, true);
+  document.addEventListener('pointermove', function (e) {
+    if (!__paneDrag) return;
+    if (!(e.buttons & 1)) { __paneDrag = null; return; }
+    if (Math.hypot(e.screenX - __paneDrag.x, e.screenY - __paneDrag.y) < 24) return;
+    __paneDrag = null;
+    post('pane-drag');
+  }, true);
+  document.addEventListener('pointerup', function () { __paneDrag = null; }, true);
   // A control that moves focus into a text field (a search icon that opens a search
   // box) means the user is about to type there: enter Insert, exactly as if the field
   // had been clicked. Otherwise the keyboard hook would treat those keystrokes as shell

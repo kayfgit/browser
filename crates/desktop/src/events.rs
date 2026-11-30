@@ -283,6 +283,8 @@ fn on_window_event(app: &mut App, event: WindowEvent<'_>, control_flow: &mut Con
             app.term_link_hover();
             // Left-drag on a tab slides it along the strip.
             app.tab_drag_move(position.x, position.y);
+            // Ctrl+drag on a native pane takes it out into a window of its own.
+            app.pane_drag_move(position.x, position.y);
             // Hovering the command bar reveals the full (vs. shortened) URL.
             let (_, h) = app.inner();
             let over_bar = app.bar_h() > 0 && position.y >= (h as f64 - app.bar_h() as f64);
@@ -348,6 +350,8 @@ fn on_window_event(app: &mut App, event: WindowEvent<'_>, control_flow: &mut Con
             app.term_select_end();
             // Drops a dragged tab where it is.
             app.end_tab_drag();
+            // A Ctrl+press that never became a pane drag was just a click.
+            app.frames[app.focused].pane_drag = None;
         }
         // Right-press on a natively-drawn surface (terminal, :read, a vim
         // pager, the command line): copy that surface's selection. Web panes
@@ -459,7 +463,16 @@ fn on_window_event(app: &mut App, event: WindowEvent<'_>, control_flow: &mut Con
                 // Then hand the press to a terminal program reading the mouse, or
                 // start a drag-selection if that pane is a terminal (also when
                 // unsplit — one terminal filling the band still selects).
-                if !app.term_click_link(tab, rect) && !app.term_mouse_press(tab, rect, 0) {
+                // Ctrl+press (not on a terminal link): dragging takes the pane out into a
+                // window of its own (see `detach.rs`); a Ctrl+click stays a click.
+                let ctrl_drag = app.modifiers.control_key()
+                    && app.config.setting("windows.drag_detach")
+                    && app.config.setting("windows.detach");
+                let on_link = app.term_click_link(tab, rect);
+                if !on_link && ctrl_drag {
+                    app.frames[app.focused].pane_drag =
+                        Some((tab, app.frames[app.focused].cursor_pos));
+                } else if !on_link && !app.term_mouse_press(tab, rect, 0) {
                     app.term_select_start(
                         tab,
                         rect,
@@ -522,6 +535,7 @@ fn on_user_event(app: &mut App, event: UserEvent, control_flow: &mut ControlFlow
         | UserEvent::Inspect
         | UserEvent::ViewSource
         | UserEvent::PageCursor(_)
+        | UserEvent::PaneDrag
         | UserEvent::ReadHtml(_) => {}
         UserEvent::UpdateChecked { release, manual } => app.on_update_checked(release, manual),
         UserEvent::UpdateDownloaded { result, now } => app.on_update_downloaded(result, now),

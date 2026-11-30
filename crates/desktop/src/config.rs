@@ -265,7 +265,7 @@ pub(crate) const SETTINGS: &[Setting] = &[
     Setting {
         key: "windows.drag_detach",
         default: true,
-        desc: "drag a tab out of the window and it detaches at once into a window of its own that follows the pointer; let go over another window's tab strip to put it there (needs windows.detach)",
+        desc: "drag a tab out of the window and it detaches at once into a window of its own that follows the pointer; let go over another window's tab strip to put it there; Ctrl+drag inside a pane pulls just that pane out (needs windows.detach)",
     },
     Setting {
         key: "cmdline.right_fills_suggestion",

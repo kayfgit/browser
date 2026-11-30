@@ -99,6 +99,7 @@ pub(crate) const BUILTIN_VERBS: &[&str] = &[
     "cancel",
     "stop",
     "detach",
+    "detach!",
     "attach",
     "focus",
     "windows",
@@ -620,7 +621,9 @@ impl App {
             "cancel" | "stop" => self.cancel_in_progress(),
             // Detached windows (see `detach.rs`): move the current tab into a window of
             // its own and back, and move the keyboard between windows.
-            "detach" => self.detach(),
+            "detach" => self.detach(false),
+            // The whole tab, split and all (`:detach` takes just the focused pane).
+            "detach!" => self.detach(true),
             "newwindow" | "nw" => self.new_window(),
             "attach" => match rest.trim() {
                 "" => self.attach(None),

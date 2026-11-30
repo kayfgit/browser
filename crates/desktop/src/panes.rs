@@ -165,6 +165,60 @@ impl PaneNode {
         }
     }
 
+    /// The split directly above the leaf showing `tab`: its direction, its ratio (the
+    /// first child's share), whether `tab` is that first child (left / top), and a tab
+    /// in the other child to put it back beside (`:detach` of one pane). `None` for a
+    /// leaf on its own.
+    pub(crate) fn parent_of(&self, tab: usize) -> Option<(SplitDir, f32, bool, usize)> {
+        let PaneNode::Split { dir, ratio, a, b } = self else {
+            return None;
+        };
+        let is = |n: &PaneNode| matches!(n, PaneNode::Leaf(t) if *t == tab);
+        if is(a) {
+            return Some((*dir, *ratio, true, b.first_leaf()));
+        }
+        if is(b) {
+            return Some((*dir, *ratio, false, a.first_leaf()));
+        }
+        a.parent_of(tab).or_else(|| b.parent_of(tab))
+    }
+
+    /// Split the leaf showing `target` in `dir` to hold `new` beside it: first (left /
+    /// top) when `new_first`, giving the first child `ratio` of the space. How a
+    /// detached pane goes back where it was (see [`parent_of`](Self::parent_of)).
+    pub(crate) fn insert_split_beside(
+        self,
+        target: usize,
+        dir: SplitDir,
+        new: usize,
+        ratio: f32,
+        new_first: bool,
+    ) -> PaneNode {
+        match self {
+            PaneNode::Leaf(t) if t == target => {
+                let (a, b) = if new_first { (new, t) } else { (t, new) };
+                PaneNode::Split {
+                    dir,
+                    ratio,
+                    a: Box::new(PaneNode::Leaf(a)),
+                    b: Box::new(PaneNode::Leaf(b)),
+                }
+            }
+            PaneNode::Leaf(t) => PaneNode::Leaf(t),
+            PaneNode::Split {
+                dir: d,
+                ratio: r,
+                a,
+                b,
+            } => PaneNode::Split {
+                dir: d,
+                ratio: r,
+                a: Box::new(a.insert_split_beside(target, dir, new, ratio, new_first)),
+                b: Box::new(b.insert_split_beside(target, dir, new, ratio, new_first)),
+            },
+        }
+    }
+
     /// Nudge the divider of the deepest split on the path to `tab` whose axis matches
     /// `axis`, by `delta` (a signed fraction added to the first child's `ratio`). That
     /// deepest match is the divider closest to the focused pane, so resizing feels
@@ -933,6 +987,45 @@ mod tests {
             a: Box::new(PaneNode::Leaf(a)),
             b: Box::new(PaneNode::Leaf(b)),
         }
+    }
+
+    #[test]
+    fn a_detached_pane_goes_back_where_it_was() {
+        // 1 | (2 / 3), with 1 taking 70%: pane 1 is first in a Row split.
+        let tree = PaneNode::Split {
+            dir: SplitDir::Row,
+            ratio: 0.7,
+            a: Box::new(PaneNode::Leaf(1)),
+            b: Box::new(split(SplitDir::Col, 2, 3)),
+        };
+        assert_eq!(tree.parent_of(1), Some((SplitDir::Row, 0.7, true, 2)));
+        // Pane 3 is second in the inner Col split, beside 2.
+        assert_eq!(tree.parent_of(3), Some((SplitDir::Col, 0.5, false, 2)));
+        assert_eq!(PaneNode::Leaf(4).parent_of(4), None);
+        // Take pane 3 out and put it back beside 2: the same tree.
+        let without = tree.clone().prune(3).unwrap();
+        let (dir, ratio, first, neighbor) = tree.parent_of(3).unwrap();
+        assert_eq!(
+            without.insert_split_beside(neighbor, dir, 3, ratio, first),
+            tree
+        );
+        // Pane 1, which was first (left), goes back on the left at its own share.
+        let without = tree.clone().prune(1).unwrap();
+        let back = PaneNode::Split {
+            dir: SplitDir::Row,
+            ratio: 0.7,
+            a: Box::new(PaneNode::Leaf(1)),
+            b: Box::new(PaneNode::Leaf(2)),
+        };
+        let mut expect = without.clone();
+        // 2 / 3 with 2 split into 1 | 2: beside its old neighbour, on the left.
+        if let PaneNode::Split { a, .. } = &mut expect {
+            **a = back;
+        }
+        assert_eq!(
+            without.insert_split_beside(2, SplitDir::Row, 1, 0.7, true),
+            expect
+        );
     }
 
     fn leaves(n: &PaneNode) -> Vec<usize> {

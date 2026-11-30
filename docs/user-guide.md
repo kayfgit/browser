@@ -34,8 +34,9 @@ by itself (YouTube's fullscreen button) does hide them while it lasts.
 
 ### More than one window
 
-`:detach` (`Ctrl+W d`) moves the current tab into a browser window of its own (in a
-split, just the focused pane's tab-strip entry, split and all). Nothing reloads: a page
+`:detach` (`Ctrl+W d`) moves the current tab into a browser window of its own. In a split it
+takes just the focused pane, and the split closes up around the gap; `:detach!` takes the
+whole split. Nothing reloads: a page
 carries on where it was and a terminal keeps running. Each window is a full browser
 window with its own tabs, splits and bars. You can also drag a tab out of the tab strip:
 the moment it's out past the window's edge it gets a window of its own, which follows the
@@ -43,14 +44,17 @@ pointer while you hold the button (dragging a window's only tab carries the whol
 Let go to leave it there, or let go over another browser window's tab strip to put the tab
 there instead, in front of the tab you dropped it on; the bar says which while you drag.
 That's also how a detached tab goes home: carry it back over its window's tab strip, and
-the detached window closes once it's empty.
+the detached window closes once it's empty. To pull one pane out of a split with the mouse,
+Ctrl+drag inside it (a Ctrl+click without moving is still a click).
 `:newwindow` (`:nw`, `Ctrl+W n`) opens an empty one instead.
 
 - Move between windows with Alt+Tab, `:focus 2`, or `Ctrl+W ]` / `Ctrl+W [` (next /
   previous). `:windows` lists them; with more than one, each title reads
   `browser [2]` and the bar shows `win 2`.
 - `:attach` (`Ctrl+W a`) in a detached window sends its tabs back to where they came
-  from, and the window closes. `:attach 3` sends them into window 3 instead, after its
+  from, and the window closes. A pane goes back into its split, beside the same pane, on
+  the same side and at the same size (if that pane was closed meanwhile, it comes back as
+  a tab). `:attach 3` sends them into window 3 instead, after its
   tabs; that's also how a `:newwindow` window is merged.
 - Closing a window other than the first (Alt+F4) closes its tabs, the same as closing
   them one by one (`Ctrl+Shift+T` reopens them). A detached window also closes by itself when its
