@@ -41,6 +41,43 @@ or back into its split); built as separate PRs, the refactor first and on its ow
     a terminal, `Ctrl+W h`, hints, Insert, passthrough, `:f` twice, Alt+Tab away and back,
     `:version`, a tab drag with the mouse, `:w` and a relaunch that restored the split and
     the new tab order.
+- Step 2, detach and attach whole strip entries: done (branch `feat/detach-tabs`).
+  - How windows share one `App` (`detach.rs`): the focused window's strip is the one in
+    `App`; every other window keeps a `Strip` in its `Frame`. `focus_frame` swaps strips
+    when the keyboard moves; `with_frame` swaps one in for a moment to lay out or draw
+    that window with the same code. Tabs stay in the one `App::tabs`.
+  - `:detach` (`Ctrl+W d`) moves the active strip entry (a tab, or a split with all its
+    panes) into a new window; `:attach` (`Ctrl+W a`) puts it back at its old place, or
+    `:attach N` into window N after its tabs. Splitting off a single pane of a split
+    (`Origin::Pane`) is step 3.
+  - Added at the user's request: `:newwindow` (`:nw`, `Ctrl+W n`) opens an empty window,
+    which stays open when its last tab closes (a detached one closes with it); and with
+    more than one window, every diagnostic-log line says which window it's about
+    (`[cmd] [w2] :open …`), including lines written while another window is being laid out
+    or drawn.
+  - Moving between windows: Alt+Tab, `:focus N`, `Ctrl+W ]` / `[`. A click straight onto
+    another window's page moves the keyboard without telling its shell window, so with
+    more than one window the event-loop timer checks the foreground window every 300 ms
+    (`follow_foreground`). Never with one window.
+  - Pages move live: `EngineView::reparent` (crates/engine), done by WebView2 (wry's
+    `reparent`) and the remote-engine client (`SetParent` again; nothing over the wire).
+    A WebView2 page's pop-up seed now remembers its window by handle through a weak
+    registry (`frame::window_by_handle`), so a page that moves neither keeps its old
+    window alive nor opens pop-ups there.
+  - Window events are routed by `window_id`; one from a window that isn't a frame (Servo's
+    own child windows in Servo builds) still goes to the focused window, as before.
+  - Closing a tab repairs every window's strip (`frame::strip_drop_tab`, tested); closing
+    a detached window (Alt+F4) closes its tabs; the first window closing still quits.
+  - A detached terminal's output repaints its own window; tabs on screen in any window
+    count as on screen (tab sleep, terminal activity marks).
+  - For now: `:w` saves every window's entries (first window first) and they all reopen in
+    the first window, which keeps its own size and place; `U` / `R` say they're unavailable
+    while a window is detached. Both are step 4.
+  - Checked with real input: detaching a page and a running terminal (output from before
+    and typing after), hints in a detached window, `:focus`, `Ctrl+W ]`, Alt+Tab, output
+    in a background window, an IE (Trident) page from the helper process, `:attach` back
+    to slot 3, Alt+F4 on a detached window, `:newwindow` with a page then `:attach 1`,
+    and `:w` with two windows detached.
 
 ## What the user sees
 

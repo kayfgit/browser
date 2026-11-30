@@ -173,6 +173,7 @@ fn build_view(
     let popup_blocker = opts.blocker.clone();
     // Pop-ups that must stay tied to this page become panes built like this view.
     let popup_seed = popups::Seed::new(parent, opts, identity.id);
+    let popup_parent = popup_seed.parent_handle();
     let gesture: popups::Gesture = Default::default();
     let popup_gesture = gesture.clone();
     // This tab's current top origin, so the blocklist's `$third-party` rules resolve
@@ -470,6 +471,7 @@ fn build_view(
     Ok((
         WebView2View {
             inner: webview,
+            popup_parent,
             identity,
             nav_intent,
             _context: isolated_context,
@@ -613,6 +615,8 @@ const YT_PROBE_JS: &str = r#"
 
 struct WebView2View {
     inner: WebView,
+    /// The window this page's pop-ups open in (its own), updated when it moves.
+    popup_parent: std::rc::Rc<std::cell::Cell<isize>>,
     _context: Option<wry::WebContext>,
     identity: browser_engine::ViewIdentity,
     nav_intent: crate::navguard::NavIntent,
@@ -672,6 +676,7 @@ pub(crate) fn keep_alive(parent: &Window) -> Result<Box<dyn EngineView>> {
     let _ = suspension::suspend(&inner);
     Ok(Box::new(WebView2View {
         inner,
+        popup_parent: Default::default(),
         _context: isolated_context,
         identity: browser_engine::ViewIdentity {
             id: browser_engine::ViewId::allocate(),
@@ -734,6 +739,15 @@ impl EngineView for WebView2View {
     #[cfg(windows)]
     fn set_muted(&self, muted: bool) -> EngineResult {
         audio::set_muted(&self.inner, muted)
+    }
+    #[cfg(windows)]
+    fn reparent(&self, parent: isize) -> EngineResult {
+        // wry moves the WebView2 controller to the new parent HWND; the page, its
+        // process and its state carry on untouched.
+        use wry::WebViewExtWindows;
+        self.inner.reparent(parent).map_err(|e| e.to_string())?;
+        self.popup_parent.set(parent);
+        Ok(())
     }
     fn trusted_click(&self, x: f64, y: f64) -> EngineResult {
         // A click may follow a link or submit a form cross-site; mark it as wanted so

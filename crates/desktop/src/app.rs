@@ -401,10 +401,14 @@ pub(crate) struct App {
     /// swapped when focus moves to another frame. Redraws, focus and sizing that
     /// follow the keyboard go here.
     pub(crate) window: Rc<Window>,
-    /// The browser's windows (see [`crate::frame`]): one today, more with `:detach`.
+    /// The browser's windows (see [`crate::frame`]): the first, plus any `:detach`ed.
     pub(crate) frames: Vec<crate::frame::Frame>,
     /// Which of `frames` has the keyboard.
     pub(crate) focused: usize,
+    /// The id the next new window gets (see [`Frame::id`](crate::frame::Frame::id)).
+    pub(crate) next_frame_id: u64,
+    /// Windows to create once the current event is done (they need the event loop).
+    pub(crate) frame_requests: Vec<crate::frame::FrameRequest>,
     pub(crate) painter: Painter,
     pub(crate) proxy: EventLoopProxy<UserEvent>,
 
@@ -1702,6 +1706,10 @@ impl App {
         // redraw can't index the now-empty tab list through a stale window.
         self.entries.clear();
         self.active = None;
+        for strip in self.frames.iter_mut().filter_map(|f| f.strip.as_mut()) {
+            strip.entries.clear();
+            strip.active = None;
+        }
         crate::journal::log("exit", "shutdown complete");
     }
 
@@ -1779,16 +1787,25 @@ impl App {
         }
         // Encode each strip entry's split tree (dropping entries whose tabs were all
         // skipped), so `:w` remembers the layout and reopening restores it. The session
-        // file keeps calling them `windows`.
-        let windows = self
-            .entries
-            .iter()
+        // file keeps calling them `windows`. Every window's entries go in, the first
+        // window's first: detached windows reopen as tabs of the first, after its own.
+        let mut entries: Vec<&PaneNode> = Vec::new();
+        for (k, frame) in self.frames.iter().enumerate() {
+            if k == self.focused {
+                entries.extend(self.entries.iter());
+            } else if let Some(strip) = &frame.strip {
+                entries.extend(strip.entries.iter());
+            }
+        }
+        let windows = entries
+            .into_iter()
             .filter_map(|tree| crate::panes::encode_entry(tree, &live_to_saved))
             .collect();
-        // Remember the window placement (outer position + inner size) so it reopens
-        // exactly where it was.
-        let window = self.window.outer_position().ok().map(|p| {
-            let s = self.window.inner_size();
+        // Remember the first window's placement (outer position + inner size) so it
+        // reopens exactly where it was.
+        let first = &self.frames[0].window;
+        let window = first.outer_position().ok().map(|p| {
+            let s = first.inner_size();
             session::WindowGeom {
                 x: p.x,
                 y: p.y,

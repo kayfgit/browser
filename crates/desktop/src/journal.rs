@@ -71,13 +71,38 @@ pub(crate) fn init() {
     std::thread::spawn(move || prune(&dir, &path));
 }
 
-/// Append one entry to the log. A no-op before [`init`] (and in unit tests).
+/// Which browser window the entries being written are about (1-based), or 0 while
+/// there's only one window, when lines carry no window at all.
+static WINDOW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Say which window what follows happens in (`detach.rs` calls this whenever another
+/// window becomes the one being worked on); 0 = there's only one window.
+pub(crate) fn set_window(number: usize) {
+    WINDOW.store(number, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Append one entry to the log. A no-op before [`init`] (and in unit tests). With
+/// several windows open, the entry says which one: `[cmd] [w2] :open …`.
 pub(crate) fn log(area: &str, msg: impl AsRef<str>) {
     let Some(j) = JOURNAL.get() else { return };
-    let line = format_line(&stamp(&local_now()), area, msg.as_ref());
+    let window = WINDOW.load(std::sync::atomic::Ordering::Relaxed);
+    let msg = msg.as_ref();
+    let tagged;
+    let msg = if window > 0 {
+        tagged = with_window(window, msg);
+        tagged.as_str()
+    } else {
+        msg
+    };
+    let line = format_line(&stamp(&local_now()), area, msg);
     // A poisoned lock (a panic mid-write) still holds a usable file.
     let mut file = j.file.lock().unwrap_or_else(|e| e.into_inner());
     let _ = file.write_all(line.as_bytes());
+}
+
+/// `msg` marked as happening in window `number`.
+fn with_window(number: usize, msg: &str) -> String {
+    format!("[w{number}] {msg}")
 }
 
 /// One log line: the time, the area in brackets, the message. A multi-line message
@@ -315,8 +340,20 @@ mod crash {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_line, prune_plan};
+    use super::{format_line, prune_plan, with_window};
     use std::path::PathBuf;
+
+    #[test]
+    fn with_several_windows_a_line_says_which_one() {
+        assert_eq!(
+            with_window(2, ":open example.com"),
+            "[w2] :open example.com"
+        );
+        assert_eq!(
+            format_line("12:00:00.000", "cmd", &with_window(1, ":w")),
+            "12:00:00.000 [cmd] [w1] :w\n"
+        );
+    }
 
     #[test]
     fn a_line_starts_with_time_and_area_and_indents_continuations() {

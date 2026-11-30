@@ -200,9 +200,12 @@ impl App {
             .map(|t| t.id)
             .collect();
         let (panes, _) = self.pane_layout();
+        // On screen in another window counts as on screen.
         let shown = panes
             .iter()
-            .filter_map(|(i, _)| self.tabs.get(*i).map(|t| t.id))
+            .map(|(i, _)| *i)
+            .chain(self.shown_in_other_frames())
+            .filter_map(|i| self.tabs.get(i).map(|t| t.id))
             .collect();
         (web, shown)
     }

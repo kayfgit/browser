@@ -204,6 +204,13 @@ pub trait EngineView {
     fn wake(&self) -> EngineResult {
         Ok(())
     }
+    /// Move this page into another of the browser's windows, keeping it as it is
+    /// (`:detach`). `parent` is that window's native handle (an `HWND` on Windows). The
+    /// caller sets the page's bounds in the new window afterwards. Providers that can't
+    /// move a page return an error, and the tab stays where it was.
+    fn reparent(&self, _parent: isize) -> EngineResult {
+        Err("this engine can't move a page to another window".into())
+    }
 
     // Optional services are queried explicitly, rather than successful no-ops.
     // Runtime versions can still reject an operation even if its service exists.

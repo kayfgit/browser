@@ -56,7 +56,10 @@ pub(crate) fn take() -> Vec<Result<PendingPopup, String>> {
 /// [`BuildOptions`], taken when the view is built.
 #[derive(Clone)]
 pub(super) struct Seed {
-    parent: Rc<Window>,
+    /// The browser window the page is in, by native handle (see `frame::window_by_handle`):
+    /// shared with the page, which updates it when it moves to another window, and not
+    /// an `Rc`, so it never keeps a window the page has left alive.
+    parent: Rc<std::cell::Cell<isize>>,
     opener: ViewId,
     extra_init: String,
     disable_js: bool,
@@ -72,7 +75,7 @@ pub(super) struct Seed {
 impl Seed {
     pub(super) fn new(parent: &Rc<Window>, opts: &BuildOptions<'_>, opener: ViewId) -> Seed {
         Seed {
-            parent: parent.clone(),
+            parent: Rc::new(std::cell::Cell::new(crate::frame::handle_of(parent))),
             opener,
             extra_init: opts.extra_init.to_string(),
             disable_js: opts.disable_js,
@@ -84,6 +87,11 @@ impl Seed {
             adblock_on: opts.adblock_on.clone(),
             blocker: opts.blocker.clone(),
         }
+    }
+
+    /// The page's window handle, shared: the page sets it when it moves (`reparent`).
+    pub(super) fn parent_handle(&self) -> Rc<std::cell::Cell<isize>> {
+        self.parent.clone()
     }
 
     /// Build the pop-up's view on the opener's environment, queue it for the shell, and
@@ -117,8 +125,10 @@ impl Seed {
             storage: StorageMode::Persistent,
         };
         let id = identity.id;
+        let parent = crate::frame::window_by_handle(self.parent.get())
+            .ok_or_else(|| "no browser window to open the pop-up in".to_string())?;
         let built = super::build_view(
-            &self.parent,
+            &parent,
             &opts,
             identity,
             Some(features.opener.environment.clone()),

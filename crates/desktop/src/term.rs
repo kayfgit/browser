@@ -784,11 +784,14 @@ impl App {
             .and_then(|t| t.term())
             .is_some_and(|s| s.id == id);
         let notify = self.config.setting("term.notify_done");
-        let on_screen = self.pane_layout().0.iter().any(|(tab, _)| {
-            self.tabs
-                .get(*tab)
-                .and_then(|t| t.term())
-                .is_some_and(|s| s.id == id)
+        let this_tab = self
+            .tabs
+            .iter()
+            .position(|t| t.term().is_some_and(|s| s.id == id));
+        // On screen here, or in another window (`detach`).
+        let on_screen = this_tab.is_some_and(|t| {
+            self.pane_layout().0.iter().any(|(tab, _)| *tab == t)
+                || self.shown_in_other_frames().contains(&t)
         });
         let window_focused = self.frames[self.focused].has_focus;
         let Some(s) = self.term_session_mut(id) else {
@@ -833,6 +836,13 @@ impl App {
         if attention {
             self.window
                 .request_user_attention(Some(tao::window::UserAttentionType::Informational));
+        }
+        // A terminal in another window repaints that window.
+        if let Some(k) = this_tab.map(|t| self.frame_of_tab(t)) {
+            if k != self.focused {
+                self.frames[k].window.request_redraw();
+                return;
+            }
         }
         self.request_term_redraw();
     }

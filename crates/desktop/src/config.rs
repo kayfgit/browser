@@ -110,6 +110,9 @@ pub(crate) struct Config {
     /// How the command bar behaves (the `[cmdline]` table).
     #[serde(default)]
     pub(crate) cmdline: CmdlineConfig,
+    /// Detached windows (the `[windows]` table).
+    #[serde(default)]
+    pub(crate) windows: WindowsConfig,
     /// What the diagnostic log records beyond the basics (the `[log]` table).
     #[serde(default)]
     pub(crate) log: LogConfig,
@@ -121,6 +124,14 @@ pub(crate) struct LogConfig {
     /// Which app is in front and which window holds the keyboard (`focus_trace`).
     #[serde(default)]
     pub(crate) focus: Option<bool>,
+}
+
+/// The `[windows]` table: detached windows (`:detach`).
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(crate) struct WindowsConfig {
+    /// `:detach` can move a tab into a window of its own.
+    #[serde(default)]
+    pub(crate) detach: Option<bool>,
 }
 
 /// The `[cmdline]` table: the command bar.
@@ -244,6 +255,11 @@ pub(crate) const SETTINGS: &[Setting] = &[
         desc: "the diagnostic log records which app is in front and which window holds the keyboard (program names only, never window titles), to track down keys going missing after switching back to the browser",
     },
     Setting {
+        key: "windows.detach",
+        default: true,
+        desc: ":detach (Ctrl+W d) moves the current tab or split into a window of its own; :attach (Ctrl+W a) sends it back where it came from; :focus N, Ctrl+W ] and [ move between windows",
+    },
+    Setting {
         key: "cmdline.right_fills_suggestion",
         default: true,
         desc: "Right arrow at the end of the command line fills in the gray suggestion, like PowerShell and nushell (Tab and Ctrl+Right also do)",
@@ -341,6 +357,7 @@ impl Config {
             "engines.picker_on_launch" => self.engines.picker_on_launch,
             "network.parallel_downloads" => self.network.parallel_downloads,
             "log.focus" => self.log.focus,
+            "windows.detach" => self.windows.detach,
             "cmdline.right_fills_suggestion" => self.cmdline.right_fills_suggestion,
             "term.mouse_reporting" => self.term.mouse_reporting,
             "term.text_styles" => self.term.text_styles,
@@ -371,6 +388,7 @@ impl Config {
             "engines.picker_on_launch" => &mut self.engines.picker_on_launch,
             "network.parallel_downloads" => &mut self.network.parallel_downloads,
             "log.focus" => &mut self.log.focus,
+            "windows.detach" => &mut self.windows.detach,
             "cmdline.right_fills_suggestion" => &mut self.cmdline.right_fills_suggestion,
             "term.mouse_reporting" => &mut self.term.mouse_reporting,
             "term.text_styles" => &mut self.term.text_styles,

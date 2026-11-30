@@ -98,6 +98,12 @@ pub(crate) const BUILTIN_VERBS: &[&str] = &[
     "upgrade",
     "cancel",
     "stop",
+    "detach",
+    "attach",
+    "focus",
+    "windows",
+    "newwindow",
+    "nw",
     "inspect",
     "devtools",
     "source",
@@ -270,6 +276,10 @@ pub(crate) const COMMANDS: &[&str] = &[
     "source",
     "update",
     "cancel",
+    "detach",
+    "attach",
+    "windows",
+    "newwindow",
     // Last, so it can't shadow `:f`/`:fo`… (fullscreen/forward/freeze) — `:fa` is
     // unambiguous and reaches it.
     "favorites",
@@ -608,6 +618,25 @@ impl App {
             // Stop what's in progress: downloads (the browser's own and pages'), and
             // `:ai` answers still coming in.
             "cancel" | "stop" => self.cancel_in_progress(),
+            // Detached windows (see `detach.rs`): move the current tab into a window of
+            // its own and back, and move the keyboard between windows.
+            "detach" => self.detach(),
+            "newwindow" | "nw" => self.new_window(),
+            "attach" => match rest.trim() {
+                "" => self.attach(None),
+                n => match n.parse() {
+                    Ok(n) => self.attach(Some(n)),
+                    Err(_) => self.set_error(format!("{n:?} isn't a window number")),
+                },
+            },
+            "focus" => match rest.trim().parse() {
+                Ok(n) => self.focus_window_number(n),
+                Err(_) => self.set_error("usage: :focus <window number> (:windows lists them)"),
+            },
+            "windows" => {
+                let summary = self.windows_summary();
+                self.set_status(summary);
+            }
             "inspect" | "devtools" => self.inspect_active(),
             "source" | "viewsource" | "src" => self.view_source_active(),
             "next" | "tabnext" | "tn" => self.switch_tab(1),
