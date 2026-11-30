@@ -1032,11 +1032,23 @@ pub(crate) fn version_lines() -> Vec<String> {
         ("Version", env!("CARGO_PKG_VERSION")),
         ("Description", env!("CARGO_PKG_DESCRIPTION")),
         ("Authors", env!("CARGO_PKG_AUTHORS")),
+        // The library versions come from Cargo.lock at build time (build.rs).
         (
             "Engine",
-            "WebView2 (Chromium) via wry 0.55 — loaded on demand",
+            concat!(
+                "WebView2 (Chromium) via wry ",
+                env!("DEP_VERSION_WRY"),
+                " — loaded on demand"
+            ),
         ),
-        ("Windowing", "tao 0.35 + softbuffer/fontdue native chrome"),
+        (
+            "Windowing",
+            concat!(
+                "tao ",
+                env!("DEP_VERSION_TAO"),
+                " + softbuffer/fontdue native chrome"
+            ),
+        ),
         (
             "Terminal",
             "native alacritty_terminal VT engine + a browser-pty-host companion (ConPTY)",

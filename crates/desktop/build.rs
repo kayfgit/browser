@@ -19,6 +19,10 @@
 //! 3. Pack `conpty/` (Microsoft's ConPTY: conpty.dll + OpenConsole.exe, see
 //!    `update-conpty.ps1`) the same way, for `bundled_conpty.rs`; its hash goes into
 //!    `BUNDLED_CONPTY_HASH` and names the folder it unpacks into.
+//!
+//! 4. Read the versions of the libraries `:version` names (wry, tao) from the
+//!    workspace's `Cargo.lock` into `DEP_VERSION_WRY` / `DEP_VERSION_TAO`, so the page
+//!    can't fall behind an upgrade.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::Hasher;
@@ -37,6 +41,7 @@ fn main() {
     }
     pack_extensions();
     pack_conpty();
+    dependency_versions();
     println!("cargo:rerun-if-changed=build.rs");
 }
 
@@ -101,6 +106,32 @@ fn pack_conpty() {
         "cargo:rustc-env=BUNDLED_CONPTY_HASH={:016x}",
         hasher.finish()
     );
+}
+
+/// `DEP_VERSION_WRY` / `DEP_VERSION_TAO` from the workspace `Cargo.lock` (`?` if the
+/// lock file or the package can't be found).
+fn dependency_versions() {
+    let lock = Path::new("../../Cargo.lock");
+    println!("cargo:rerun-if-changed=../../Cargo.lock");
+    let text = std::fs::read_to_string(lock).unwrap_or_default();
+    for (name, var) in [("wry", "DEP_VERSION_WRY"), ("tao", "DEP_VERSION_TAO")] {
+        let version = locked_version(&text, name).unwrap_or("?");
+        println!("cargo:rustc-env={var}={version}");
+    }
+}
+
+/// The version of package `name` in a `Cargo.lock`: the `version = "…"` line right after
+/// its `name = "…"` line (the first one, if several versions are locked).
+fn locked_version<'a>(lock: &'a str, name: &str) -> Option<&'a str> {
+    let wanted = format!("name = \"{name}\"");
+    let mut lines = lock.lines();
+    while let Some(line) = lines.next() {
+        if line.trim() == wanted {
+            let next = lines.next()?.trim();
+            return next.strip_prefix("version = \"")?.strip_suffix('"');
+        }
+    }
+    None
 }
 
 /// Add `dir` to the archive as `name`, in sorted order (so the archive, and its hash, only
