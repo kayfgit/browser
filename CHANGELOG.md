@@ -2,6 +2,12 @@
 
 ## [0.19.0](https://github.com/kayfgit/browser/compare/v0.18.0...v0.19.0) (2026-11-30)
 
+**TL;DR**
+- Tabs and split panes can now live in windows of their own: `:detach` one, or drag a tab off the tab strip (Ctrl+drag for a pane). `:attach` or dragging it back puts it where it came from, and `:w` remembers every window across restarts.
+- `u` undoes the last change, whatever it was and in whichever window it happened, and Ctrl+R redoes it.
+- `:cancel` stops downloads and AI answers in progress; updates and engines download faster over several connections; `:resize` and `:move` take sizes and positions.
+- Fixes: holding a key in vim repeats again, Ctrl+S out of passthrough no longer opens scroll hints, and the ad blocker's filter lists are up to date.
+
 
 ### Features
 
