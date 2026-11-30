@@ -609,6 +609,9 @@ impl App {
             "back" => self.history(false),
             "forward" => self.history(true),
             "f" | "fullscreen" => self.toggle_fullscreen(),
+            // Bare: the hjkl modes. With values: straight to that size or place.
+            "resize" if !rest.trim().is_empty() => self.resize_window_to(rest),
+            "move" if !rest.trim().is_empty() => self.move_window_to(rest),
             "resize" => {
                 self.mode = ModeKind::Resize;
                 self.clear_status();

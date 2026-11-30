@@ -58,6 +58,7 @@ mod external;
 mod favicon;
 mod find;
 mod freeze;
+mod geometry;
 mod glance;
 mod hints;
 mod journal;

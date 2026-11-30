@@ -1383,6 +1383,105 @@ impl App {
         }
     }
 
+    /// The work area (the screen minus the taskbar) of the screen the window is on, in
+    /// physical pixels: what `:resize 50%` and `:move center` measure against.
+    #[cfg(windows)]
+    pub(crate) fn work_area(&self) -> Option<crate::geometry::Rect> {
+        use tao::platform::windows::WindowExtWindows;
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::Graphics::Gdi::{
+            GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+        };
+        let hwnd = HWND(self.window.hwnd() as *mut core::ffi::c_void);
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        unsafe {
+            let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            GetMonitorInfoW(monitor, &mut info).ok().ok()?;
+        }
+        let r = info.rcWork;
+        Some(crate::geometry::Rect {
+            x: r.left,
+            y: r.top,
+            w: r.right - r.left,
+            h: r.bottom - r.top,
+        })
+    }
+
+    #[cfg(not(windows))]
+    pub(crate) fn work_area(&self) -> Option<crate::geometry::Rect> {
+        let m = self.window.current_monitor()?;
+        let (p, s) = (m.position(), m.size());
+        Some(crate::geometry::Rect {
+            x: p.x,
+            y: p.y,
+            w: s.width as i32,
+            h: s.height as i32,
+        })
+    }
+
+    /// Fullscreen and maximized windows ignore a new size or place: back to a normal
+    /// window first.
+    fn unmaximize(&mut self) {
+        if self.window.fullscreen().is_some() {
+            self.window.set_fullscreen(None);
+            self.fs_from_page = false;
+        }
+        if self.window.is_maximized() {
+            self.window.set_maximized(false);
+        }
+    }
+
+    /// `:resize 1200x800` / `:resize 50%x80%` (see [`crate::geometry`]).
+    pub(crate) fn resize_window_to(&mut self, arg: &str) {
+        let (w, h) = match crate::geometry::parse_size(arg) {
+            Ok(size) => size,
+            Err(e) => return self.set_error(e),
+        };
+        let Some(work) = self.work_area() else {
+            return self.set_error("can't tell how big this screen is");
+        };
+        self.unmaximize();
+        let s = self.window.inner_size();
+        let (w, h) = crate::geometry::resized((s.width as i32, s.height as i32), w, h, work);
+        self.window
+            .set_inner_size(tao::dpi::PhysicalSize::new(w as u32, h as u32));
+        self.set_status(format!("window {w}×{h}"));
+    }
+
+    /// `:move 100 50` / `:move 10% 5%` / `:move center` (see [`crate::geometry`]).
+    pub(crate) fn move_window_to(&mut self, arg: &str) {
+        let to = match crate::geometry::parse_move(arg) {
+            Ok(to) => to,
+            Err(e) => return self.set_error(e),
+        };
+        let Some(work) = self.work_area() else {
+            return self.set_error("can't tell where this screen is");
+        };
+        self.unmaximize();
+        // Place what you see: Windows keeps an invisible resize border around the
+        // window (outside the client area), which would leave a gap at a snapped edge.
+        let (Ok(outer), Ok(inner)) = (self.window.outer_position(), self.window.inner_position())
+        else {
+            return self.set_error("can't tell where the window is");
+        };
+        let s = self.window.inner_size();
+        let (x, y) = crate::geometry::moved(
+            (inner.x, inner.y),
+            (s.width as i32, s.height as i32),
+            to,
+            work,
+        );
+        self.window
+            .set_outer_position(tao::dpi::PhysicalPosition::new(
+                x - (inner.x - outer.x),
+                y - (inner.y - outer.y),
+            ));
+        self.set_status(format!("window at {x}, {y}"));
+    }
+
     pub(crate) fn toggle_fullscreen(&mut self) {
         use tao::window::Fullscreen;
         if self.window.fullscreen().is_some() {
