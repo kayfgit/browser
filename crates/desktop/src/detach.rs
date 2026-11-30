@@ -187,7 +187,7 @@ impl App {
     }
 
     /// `:detach` (`Ctrl+W d`): move the active strip entry into a new window. The
-    /// window is made once this event is done ([`run_frame_requests`]).
+    /// window is made once this event is done ([`run_frame_requests`](Self::run_frame_requests)).
     pub(crate) fn detach(&mut self) {
         if !self.config.setting("windows.detach") {
             self.set_status("detaching is switched off (:set windows.detach on)");
