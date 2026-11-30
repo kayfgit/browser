@@ -102,6 +102,8 @@ pub(crate) const BUILTIN_VERBS: &[&str] = &[
     "attach",
     "focus",
     "windows",
+    "newwindow",
+    "nw",
     "inspect",
     "devtools",
     "source",
@@ -277,6 +279,7 @@ pub(crate) const COMMANDS: &[&str] = &[
     "detach",
     "attach",
     "windows",
+    "newwindow",
     // Last, so it can't shadow `:f`/`:fo`… (fullscreen/forward/freeze) — `:fa` is
     // unambiguous and reaches it.
     "favorites",
@@ -618,6 +621,7 @@ impl App {
             // Detached windows (see `detach.rs`): move the current tab into a window of
             // its own and back, and move the keyboard between windows.
             "detach" => self.detach(),
+            "newwindow" | "nw" => self.new_window(),
             "attach" => match rest.trim() {
                 "" => self.attach(None),
                 n => match n.parse() {

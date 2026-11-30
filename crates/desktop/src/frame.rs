@@ -7,10 +7,45 @@
 //! here rather than in `App`. What follows the keyboard (the mode, the command line,
 //! the active tab) stays in `App`, since only one window has the keyboard at a time.
 
-use std::rc::Rc;
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
 use std::time::Instant;
 
 use tao::window::Window;
+
+thread_local! {
+    /// Every browser window by its native handle, weakly: engine code that remembers
+    /// "the window this page is in" keeps the handle and looks the window up here when
+    /// it needs it, so a closed window isn't kept alive by a page that left it.
+    static WINDOWS: RefCell<Vec<(isize, Weak<Window>)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A window's native handle (an `HWND` on Windows; 0 elsewhere for now).
+pub(crate) fn handle_of(window: &Window) -> isize {
+    #[cfg(windows)]
+    {
+        use tao::platform::windows::WindowExtWindows;
+        window.hwnd()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        0
+    }
+}
+
+/// The browser window with native handle `handle`, if it's still open; else the
+/// first one still open (a page whose window closed opens pop-ups there).
+pub(crate) fn window_by_handle(handle: isize) -> Option<Rc<Window>> {
+    WINDOWS.with(|w| {
+        let mut w = w.borrow_mut();
+        w.retain(|(_, weak)| weak.strong_count() > 0);
+        w.iter()
+            .find(|(h, _)| *h == handle)
+            .or_else(|| w.first())
+            .and_then(|(_, weak)| weak.upgrade())
+    })
+}
 
 use crate::panes::{PaneFocus, PaneNode};
 
@@ -41,6 +76,8 @@ pub(crate) struct Origin {
 pub(crate) enum FrameRequest {
     /// `:detach`: move the focused window's active strip entry into a new window.
     Detach,
+    /// `:newwindow`: open an empty window.
+    New,
 }
 
 /// One browser window.
@@ -85,6 +122,8 @@ pub(crate) struct Frame {
 impl Frame {
     /// Wrap `window`, creating the surface the shell paints it with.
     pub(crate) fn new(id: u64, window: Rc<Window>) -> anyhow::Result<Frame> {
+        let handle = handle_of(&window);
+        WINDOWS.with(|w| w.borrow_mut().push((handle, Rc::downgrade(&window))));
         let context = softbuffer::Context::new(window.clone())
             .map_err(|e| anyhow::anyhow!("softbuffer context: {e}"))?;
         let surface = softbuffer::Surface::new(&context, window.clone())

@@ -32,6 +32,27 @@ taskbar), one value sets just the width; `:move 100 50` (or `10% 5%`) puts the
 top-left corner there, and `:move center`, `left`, `right`, `top` or `bottom` snaps it. Fullscreen keeps the bars; `;` (below) hides them. A page going fullscreen
 by itself (YouTube's fullscreen button) does hide them while it lasts.
 
+### More than one window
+
+`:detach` (`Ctrl+W d`) moves the current tab into a browser window of its own (in a
+split, just the focused pane's tab-strip entry, split and all). Nothing reloads: a page
+carries on where it was and a terminal keeps running. Each window is a full browser
+window with its own tabs, splits and bars. `:newwindow` (`:nw`, `Ctrl+W n`) opens an
+empty one instead.
+
+- Move between windows with Alt+Tab, `:focus 2`, or `Ctrl+W ]` / `Ctrl+W [` (next /
+  previous). `:windows` lists them; with more than one, each title reads
+  `browser [2]` and the bar shows `win 2`.
+- `:attach` (`Ctrl+W a`) in a detached window sends its tabs back to where they came
+  from, and the window closes. `:attach 3` sends them into window 3 instead, after its
+  tabs; that's also how a `:newwindow` window is merged.
+- Closing a window other than the first (Alt+F4) closes its tabs, the same as closing
+  them one by one (`u` reopens them). A detached window also closes by itself when its
+  last tab does; a `:newwindow` one stays, like the first.
+- For now, `:w` saves every window's tabs, and they all reopen in the first window;
+  `U` / `R` (layout undo) wait until the windows are attached again.
+- `:set windows.detach off` switches extra windows off.
+
 The tab bar (or the top of the sidebar) has buttons for back `←`, forward `→` and reload
 `↻`, so the browser works with the mouse too. They're yours to change: `:button <label>
 <command>` adds a button that runs any command (`:button ✉ open -t mail.google.com`),
@@ -353,6 +374,7 @@ the `[tabs]` and `[term]` tables of `config.toml` (`:theme` opens it), and `:ai`
 | `engines.trident` | off | Trident (Internet Explorer 11) can open pages (`:engine install trident` / `remove trident` flip it). |
 | `engines.picker_on_launch` | on | The engine picker opens once on the first launch that has it (`:engine pick` opens it any time). |
 | `network.parallel_downloads` | on | Updates and engine downloads are fetched in pieces over 6 connections at once: several times faster where each single connection is slow (GitHub's file servers often are). Off: one connection. |
+| `windows.detach` | on | `:detach` moves a tab into a window of its own and `:newwindow` opens an empty one (see *More than one window*). Off: both explain they're switched off. |
 | `cmdline.right_fills_suggestion` | on | Right arrow at the end of the command line fills in the gray suggestion, like PowerShell and nushell. Off: Right only moves the caret (Tab and Ctrl+Right still accept). |
 | `log.focus` | on | The diagnostic log notes which app is in front and which window holds the browser's keyboard (program names only, never window titles), to track down keys going missing after switching back to the browser. |
 | `tabs.unload` | on | Tabs off screen for 2 hours (`[tabs] unload_after`) are unloaded, and reload when you go back to them. |

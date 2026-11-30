@@ -64,6 +64,18 @@ impl App {
         self.pane_focus = incoming.pane_focus;
         self.focused = k;
         self.window = self.frames[k].window.clone();
+        self.tag_log_window();
+    }
+
+    /// Tell the diagnostic log which window what follows happens in (none while
+    /// there's only one window, so single-window logs read as they always have).
+    pub(crate) fn tag_log_window(&self) {
+        let number = if self.frames.len() > 1 {
+            self.focused + 1
+        } else {
+            0
+        };
+        crate::journal::set_window(number);
     }
 
     /// Run `f` with window `k` standing in for the focused one (its strip, its window,
@@ -121,7 +133,7 @@ impl App {
             if let Some(k) = self
                 .frames
                 .iter()
-                .position(|f| native_handle(&f.window) == front)
+                .position(|f| frame::handle_of(&f.window) == front)
             {
                 if k != self.focused {
                     self.focus_frame(k);
@@ -165,6 +177,8 @@ impl App {
 
     /// Number every window's title once there's more than one.
     fn retitle_frames(&self) {
+        // Windows come and go through here, so the log's window tag follows too.
+        self.tag_log_window();
         let count = self.frames.len();
         for (k, f) in self.frames.iter().enumerate() {
             f.window
@@ -199,14 +213,26 @@ impl App {
                         self.set_error(format!("couldn't detach: {e:#}"));
                     }
                 }
+                FrameRequest::New => {
+                    if let Err(e) = self.new_window_now(target) {
+                        self.set_error(format!("couldn't open a window: {e:#}"));
+                    }
+                }
             }
         }
     }
 
-    fn detach_now(&mut self, target: &EventLoopWindowTarget<UserEvent>) -> anyhow::Result<()> {
-        let e = self.active_entry().context("nothing to detach")?;
-        anyhow::ensure!(self.entries.len() >= 2, "it's the window's only tab");
-        // The new window: as big as this one, a little down and to the right.
+    /// `:newwindow` (`Ctrl+W n`): an empty window, opened once this event is done.
+    pub(crate) fn new_window(&mut self) {
+        if !self.config.setting("windows.detach") {
+            self.set_status("extra windows are switched off (:set windows.detach on)");
+            return;
+        }
+        self.frame_requests.push(FrameRequest::New);
+    }
+
+    /// A new browser window beside the focused one, the same size; not yet listed.
+    fn open_frame(&mut self, target: &EventLoopWindowTarget<UserEvent>) -> anyhow::Result<Frame> {
         let size = self.window.inner_size();
         let mut builder = crate::window_builder().with_inner_size(size);
         if let Ok(p) = self.window.outer_position() {
@@ -219,12 +245,31 @@ impl App {
         #[cfg(windows)]
         {
             // Links dragged onto its bars open in a new tab, as in the first window.
-            let hwnd = windows::Win32::Foundation::HWND(native_handle(&window) as *mut _);
+            let hwnd = windows::Win32::Foundation::HWND(frame::handle_of(&window) as *mut _);
             let _ = crate::droplink::install(hwnd, self.proxy.clone());
         }
         let id = self.next_frame_id;
         self.next_frame_id += 1;
-        let mut frame = Frame::new(id, window.clone())?;
+        Frame::new(id, window)
+    }
+
+    fn new_window_now(&mut self, target: &EventLoopWindowTarget<UserEvent>) -> anyhow::Result<()> {
+        let mut frame = self.open_frame(target)?;
+        frame.strip = Some(Strip::default());
+        self.frames.push(frame);
+        let k = self.frames.len() - 1;
+        crate::journal::log("window", format!("opened empty window {}", k + 1));
+        self.retitle_frames();
+        self.focus_frame(k);
+        self.window.set_focus();
+        Ok(())
+    }
+
+    fn detach_now(&mut self, target: &EventLoopWindowTarget<UserEvent>) -> anyhow::Result<()> {
+        let e = self.active_entry().context("nothing to detach")?;
+        anyhow::ensure!(self.entries.len() >= 2, "it's the window's only tab");
+        let mut frame = self.open_frame(target)?;
+        let window = frame.window.clone();
         frame.origin = Some(Origin {
             frame: self.frames[self.focused].id,
             index: e,
@@ -233,7 +278,11 @@ impl App {
         // Its pages move first: if one can't, nothing has changed yet.
         let mut tabs = Vec::new();
         self.entries[e].leaves(&mut tabs);
-        self.move_pages(&tabs, native_handle(&window), native_handle(&self.window))?;
+        self.move_pages(
+            &tabs,
+            frame::handle_of(&window),
+            frame::handle_of(&self.window),
+        )?;
 
         let tree = self.entries.remove(e);
         let active = self
@@ -283,14 +332,22 @@ impl App {
     }
 
     /// `:attach [N]` (`Ctrl+W a`): send the focused detached window's tabs back where
-    /// they came from (or into window `N`, after its tabs), and close it.
+    /// they came from (or into window `N`, after its tabs), and close it. A window
+    /// opened with `:newwindow` has nowhere to go back to, so it needs the `N`.
     pub(crate) fn attach(&mut self, to: Option<usize>) {
         let me = self.focused;
-        let Some(origin) = self.frames[me].origin else {
-            self.set_status("this window isn't detached (:attach works in one that is)");
+        if me == 0 {
+            self.set_status("this is the first window: :attach works in the others");
             return;
-        };
-        let home = self.frames.iter().position(|f| f.id == origin.frame);
+        }
+        let origin = self.frames[me].origin;
+        if origin.is_none() && to.is_none() {
+            self.set_status(
+                "this window wasn't detached from one: :attach N merges it into window N",
+            );
+            return;
+        }
+        let home = origin.and_then(|o| self.frames.iter().position(|f| f.id == o.frame));
         let (dest, index) = match to {
             Some(n) if n == 0 || n > self.frames.len() => {
                 let count = self.frames.len();
@@ -303,17 +360,17 @@ impl App {
             }
             Some(n) => (n - 1, None),
             // Its own window is gone: window 1 takes it.
-            None => match home {
-                Some(h) => (h, Some(origin.index)),
-                None => (0, None),
+            None => match (home, origin) {
+                (Some(h), Some(o)) => (h, Some(o.index)),
+                _ => (0, None),
             },
         };
         let mut tabs = Vec::new();
         for tree in &self.entries {
             tree.leaves(&mut tabs);
         }
-        let to_hwnd = native_handle(&self.frames[dest].window);
-        if let Err(e) = self.move_pages(&tabs, to_hwnd, native_handle(&self.window)) {
+        let to_hwnd = frame::handle_of(&self.frames[dest].window);
+        if let Err(e) = self.move_pages(&tabs, to_hwnd, frame::handle_of(&self.window)) {
             self.set_error(format!("couldn't attach: {e}"));
             return;
         }
@@ -360,7 +417,9 @@ impl App {
     /// keyboard back to the window it came from, and close it. True if it did.
     pub(crate) fn close_empty_focused_frame(&mut self) -> bool {
         let me = self.focused;
-        if me == 0 || !self.entries.is_empty() {
+        // Only a detached window goes with its tabs; one opened with `:newwindow`
+        // stays, like the first.
+        if me == 0 || !self.entries.is_empty() || self.frames[me].origin.is_none() {
             return false;
         }
         let back = self.frames[me]
@@ -379,10 +438,11 @@ impl App {
         let mut k = 1;
         let mut closed = false;
         while k < self.frames.len() {
-            let empty = self.frames[k]
-                .strip
-                .as_ref()
-                .is_some_and(|s| s.entries.is_empty());
+            let empty = self.frames[k].origin.is_some()
+                && self.frames[k]
+                    .strip
+                    .as_ref()
+                    .is_some_and(|s| s.entries.is_empty());
             if empty && k != self.focused {
                 self.remove_frame(k);
                 closed = true;
@@ -395,12 +455,13 @@ impl App {
         }
     }
 
-    /// A detached window was closed (Alt+F4): close its tabs with it, the way closing
-    /// them one by one would (`u` can reopen them).
+    /// A window other than the first was closed (Alt+F4): close its tabs with it, the
+    /// way closing them one by one would (`u` can reopen them).
     pub(crate) fn close_frame(&mut self, k: usize) {
         if k == 0 || k >= self.frames.len() {
             return;
         }
+        let id = self.frames[k].id;
         if k == self.focused {
             let back = self.frames[k]
                 .origin
@@ -418,6 +479,11 @@ impl App {
             self.drop_tab_keeping_focus(i);
         }
         self.close_empty_frames();
+        // Still there if it wasn't detached (those don't close when empty).
+        if let Some(k) = self.frames.iter().position(|f| f.id == id) {
+            self.remove_frame(k);
+            self.retitle_frames();
+        }
         self.refresh_visibility();
     }
 
@@ -446,19 +512,5 @@ impl App {
             })
             .collect::<Vec<_>>()
             .join("   ")
-    }
-}
-
-/// A window's native handle, as engines take it (an `HWND` on Windows).
-fn native_handle(window: &tao::window::Window) -> isize {
-    #[cfg(windows)]
-    {
-        use tao::platform::windows::WindowExtWindows;
-        window.hwnd()
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = window;
-        0
     }
 }
