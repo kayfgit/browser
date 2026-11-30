@@ -180,7 +180,7 @@ fn draw_hint_badges(
 /// overlays that only apply to the active pane: find highlights, the read caret,
 /// and hint badges. Everything is clipped to `rect` so it never bleeds into a
 /// neighbouring pane. A free fn (not a method) so it can borrow individual App
-/// fields while the render buffer separately borrows `self.surface`.
+/// fields while the render buffer separately borrows `self.frames[self.focused].surface`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn paint_pane(
     t: &Tab,
@@ -856,7 +856,7 @@ impl App {
         // The pane tiling: each (tab, rect) to paint + the divider rects. With no
         // split this is just the active tab filling the whole content band.
         let (panes, dividers) = self.pane_layout();
-        // Hoisted before the `buf` borrow below (which holds `self.surface`): a method
+        // Hoisted before the `buf` borrow below (which holds `self.frames[self.focused].surface`): a method
         // call would borrow all of `self` and clash with that.
         let is_split = self.is_split();
         // We must repaint native content (and any divider/border) ourselves; only the
@@ -870,9 +870,15 @@ impl App {
         // The clickable buttons, and what's left of the strip / sidebar for the tabs.
         let buttons = self.button_cells();
         let button_labels: Vec<String> = self.buttons().into_iter().map(|b| b.label).collect();
-        let button_hover = self.button_at(self.cursor_pos.0, self.cursor_pos.1);
+        let button_hover = self.button_at(
+            self.frames[self.focused].cursor_pos.0,
+            self.frames[self.focused].cursor_pos.1,
+        );
         let hot_tab_button = self
-            .tab_button_at(self.cursor_pos.0, self.cursor_pos.1)
+            .tab_button_at(
+                self.frames[self.focused].cursor_pos.0,
+                self.frames[self.focused].cursor_pos.1,
+            )
             .map(|(_, b)| b);
         let strip_w = self.tab_strip_w() as usize;
         let rows_top = self.sidebar_rows_top();
@@ -952,15 +958,16 @@ impl App {
         let term_opts = self.term_render_opts();
         self.refresh_term_searches();
 
-        self.surface
+        self.frames[self.focused]
+            .surface
             .resize(NonZeroU32::new(w).unwrap(), NonZeroU32::new(h).unwrap())
             .map_err(|e| anyhow::anyhow!("resize: {e}"))?;
-        let mut buf = self
+        let mut buf = self.frames[self.focused]
             .surface
             .buffer_mut()
             .map_err(|e| anyhow::anyhow!("buffer: {e}"))?;
 
-        // `p` is a disjoint field borrow from `self.surface`, so it coexists with `buf`.
+        // `p` is a disjoint field borrow from `self.frames[self.focused].surface`, so it coexists with `buf`.
         let p = &self.painter;
         // Terminal panes render with their own painter/style when customized.
         let term_p = self.term_painter.as_ref().unwrap_or(&self.painter);
@@ -1280,7 +1287,7 @@ impl App {
                         || matches!(t.content, crate::tabs::TabContent::Unloaded { .. }),
                     sound: self.strip_sound(wi),
                     show_speaker: self.config.setting("tabs.speaker"),
-                    hovered: self.tab_hover == Some(wi),
+                    hovered: self.frames[self.focused].tab_hover == Some(wi),
                 })
             })
             .collect()
@@ -1458,7 +1465,7 @@ impl App {
                         // Idle: show the host only. Hovering reveals the full LIVE url
                         // — SPA navigations (e.g. a YouTube watch page) aren't reflected
                         // in the stored tab url, so read it from the webview.
-                        let shown = if self.bar_hover {
+                        let shown = if self.frames[self.focused].bar_hover {
                             self.current_url().unwrap_or_else(|| url.to_string())
                         } else {
                             bar_short_url(url)

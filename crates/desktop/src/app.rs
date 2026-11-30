@@ -397,10 +397,14 @@ pub(crate) enum ModeKind {
 }
 
 pub(crate) struct App {
+    /// The focused browser window: the same window as `frames[focused].window`,
+    /// swapped when focus moves to another frame. Redraws, focus and sizing that
+    /// follow the keyboard go here.
     pub(crate) window: Rc<Window>,
-    // Kept alive for the lifetime of `surface`, which is created from it.
-    pub(crate) _context: softbuffer::Context<Rc<Window>>,
-    pub(crate) surface: softbuffer::Surface<Rc<Window>, Rc<Window>>,
+    /// The browser's windows (see [`crate::frame`]): one today, more with `:detach`.
+    pub(crate) frames: Vec<crate::frame::Frame>,
+    /// Which of `frames` has the keyboard.
+    pub(crate) focused: usize,
     pub(crate) painter: Painter,
     pub(crate) proxy: EventLoopProxy<UserEvent>,
 
@@ -504,16 +508,6 @@ pub(crate) struct App {
     /// always auto-refreshes; `refresh_res` just freezes while text is selected.
     pub(crate) res_prev: std::collections::HashMap<u32, (u64, u64)>,
     pub(crate) res_at: Instant,
-    /// Last known cursor position (physical px), tracked for tab-bar drag.
-    pub(crate) cursor_pos: (f64, f64),
-    /// True while the pointer hovers the command/status bar. In Normal mode the bar
-    /// shows the URL shortened to its host; hovering reveals the full address.
-    pub(crate) bar_hover: bool,
-    /// The clickable button under the pointer (`:button`), highlighted.
-    pub(crate) button_hover: Option<usize>,
-    /// The tab-strip entry under the pointer (top strip or sidebar): it widens and
-    /// shows its close and mute buttons.
-    pub(crate) tab_hover: Option<usize>,
     /// The open glance, if any: a link floating over the page it came from
     /// (see [`crate::glance`]).
     pub(crate) glance: Option<crate::glance::Glance>,
@@ -524,9 +518,6 @@ pub(crate) struct App {
     /// True while a left-drag is selecting text in the command/find line (mouse
     /// highlight). Set on a press inside the bar, cleared on release.
     pub(crate) bar_dragging: bool,
-    /// A tab being dragged along the tab strip (or the sidebar) to reorder it. Set on
-    /// a press on a tab, cleared on release.
-    pub(crate) tab_drag: Option<crate::tabs::TabDrag>,
     /// Horizontal scroll (px) applied to the command line on the last frame, so a
     /// mouse click in the bar can map a pixel x back to a caret byte offset.
     pub(crate) bar_cmd_scroll: i32,
@@ -553,15 +544,10 @@ pub(crate) struct App {
     /// [`rebuild_theme`](Self::rebuild_theme). Read at paint time for the bar
     /// colours/height and accent; reset by [`restore_defaults`](Self::restore_defaults).
     pub(crate) theme: crate::draw::Theme,
-    /// When the window last gained focus — used to swallow the stray `Tab` that
-    /// Alt+Tab delivers to a focused terminal.
-    pub(crate) last_focus_gain: Instant,
     /// When passthrough was last left, so the `s` of the Ctrl+S that left it can't
     /// arrive a beat later as a Normal-mode `s` (scroll hints). See
     /// [`crate::keys::leave_chord_straggler`].
     pub(crate) left_passthrough_at: Option<Instant>,
-    /// Whether the window has the OS focus (a terminal's cursor goes hollow without).
-    pub(crate) window_focused: bool,
     /// When the terminal cursor's blink cycle last restarted: typing, output and
     /// focus restart it with the cursor showing, and it stops blinking (stays shown)
     /// [`BLINK_TIMEOUT`](crate::term::BLINK_TIMEOUT) after.
@@ -578,10 +564,6 @@ pub(crate) struct App {
     /// Ctrl+Shift+T pops the most recent and reopens it. Internal pages (the error/
     /// res/version vim tabs, `browser://…`) are never recorded.
     pub(crate) closed_tabs: Vec<crate::layout::ClosedTab>,
-    /// True when the window's fullscreen was triggered by the page entering HTML
-    /// fullscreen (YouTube's button), so leaving page fullscreen exits it again —
-    /// without disturbing a fullscreen the user set manually with `:f`.
-    pub(crate) fs_from_page: bool,
     /// tmux-style tab-strip "windows": one pane tree per tab-bar entry, each tiling
     /// the content band with leaves that reference distinct tab indices. A standalone
     /// (unsplit) tab is a lone `Leaf`; `:split`/`:vsplit` grows the ACTIVE window's
@@ -766,7 +748,7 @@ pub(crate) fn format_number(n: f64) -> String {
 
 impl App {
     pub(crate) fn inner(&self) -> (u32, u32) {
-        let s = self.window.inner_size();
+        let s = self.frames[self.focused].window.inner_size();
         (s.width.max(1), s.height.max(1))
     }
 
@@ -793,7 +775,9 @@ impl App {
     /// the video fills the screen without bars in Normal mode, as in any browser.
     pub(crate) fn chrome_hidden(&self) -> bool {
         match self.mode {
-            ModeKind::Normal => self.hud_hidden || (self.fs_from_page && self.is_fullscreen()),
+            ModeKind::Normal => {
+                self.hud_hidden || (self.frames[self.focused].fs_from_page && self.is_fullscreen())
+            }
             ModeKind::Insert | ModeKind::Hint | ModeKind::Caret => self.hud_hidden,
             _ => false,
         }
@@ -1232,7 +1216,10 @@ impl App {
 
     #[cfg(not(windows))]
     pub(crate) fn cursor_client_pos(&self) -> Option<(i32, i32)> {
-        Some((self.cursor_pos.0 as i32, self.cursor_pos.1 as i32))
+        Some((
+            self.frames[self.focused].cursor_pos.0 as i32,
+            self.frames[self.focused].cursor_pos.1 as i32,
+        ))
     }
 
     /// Re-assert the current content zoom on the active web tab (e.g. after a
@@ -1447,7 +1434,7 @@ impl App {
     fn unmaximize(&mut self) {
         if self.window.fullscreen().is_some() {
             self.window.set_fullscreen(None);
-            self.fs_from_page = false;
+            self.frames[self.focused].fs_from_page = false;
         }
         if self.window.is_maximized() {
             self.window.set_maximized(false);
@@ -1512,7 +1499,7 @@ impl App {
         }
         // A manual toggle owns the fullscreen state — clear the page-initiated flag
         // so a later page fs-exit doesn't fight it.
-        self.fs_from_page = false;
+        self.frames[self.focused].fs_from_page = false;
         // A manual fullscreen keeps the bars (`;` hides them); a page fullscreen it
         // replaces may have hidden them, so refit explicitly — the window resize
         // usually relayouts, but not if the inner size didn't change.
@@ -1529,12 +1516,12 @@ impl App {
             if !self.is_fullscreen() {
                 self.window
                     .set_fullscreen(Some(Fullscreen::Borderless(None)));
-                self.fs_from_page = true;
+                self.frames[self.focused].fs_from_page = true;
                 self.relayout_active();
             }
-        } else if self.fs_from_page {
+        } else if self.frames[self.focused].fs_from_page {
             self.window.set_fullscreen(None);
-            self.fs_from_page = false;
+            self.frames[self.focused].fs_from_page = false;
             self.relayout_active();
         }
     }
@@ -1645,7 +1632,10 @@ impl App {
     pub(crate) fn on_wheel(&mut self, dy_lines: f64) {
         // Scroll the pane UNDER the cursor (web panes get the wheel via their own
         // HWND, so they never reach here — only native panes and the bars do).
-        let Some((tab, rect)) = self.pane_at_pixel(self.cursor_pos.0, self.cursor_pos.1) else {
+        let Some((tab, rect)) = self.pane_at_pixel(
+            self.frames[self.focused].cursor_pos.0,
+            self.frames[self.focused].cursor_pos.1,
+        ) else {
             return;
         };
         if self.tabs.get(tab).is_some_and(|t| t.term().is_some()) {

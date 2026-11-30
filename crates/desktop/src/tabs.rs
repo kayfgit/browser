@@ -1230,7 +1230,7 @@ impl App {
     /// Laid out by the same [`tab_cells`](crate::chrome::tab_cells) /
     /// [`side_rows`](crate::chrome::side_rows) that paint them, so clicks match.
     pub(crate) fn tab_button_at(&self, x: f64, y: f64) -> Option<(usize, TabButton)> {
-        let pos = self.tab_hover?;
+        let pos = self.frames[self.focused].tab_hover?;
         let (x, y) = (x.max(0.0) as usize, y.max(0.0) as usize);
         let p = &self.painter;
         let ic = crate::chrome::icon_px(p);
@@ -1286,8 +1286,8 @@ impl App {
                     .flatten()
             }
         });
-        if over != self.tab_hover {
-            self.tab_hover = over;
+        if over != self.frames[self.focused].tab_hover {
+            self.frames[self.focused].tab_hover = over;
             self.window.request_redraw();
         }
     }
@@ -1299,7 +1299,7 @@ impl App {
             TabButton::Mute => self.toggle_tab_mute(Some(pos)),
         }
         // The layout under the pointer changed: re-check what it's over.
-        self.update_tab_hover(Some(self.cursor_pos));
+        self.update_tab_hover(Some(self.frames[self.focused].cursor_pos));
         self.window.request_redraw();
     }
 
@@ -1460,7 +1460,7 @@ impl App {
     /// y in the sidebar): arm a drag, so moving the mouse with the button held slides
     /// that tab along the strip.
     pub(crate) fn start_tab_drag(&mut self, pos: usize, at: f64) {
-        self.tab_drag = Some(TabDrag {
+        self.frames[self.focused].tab_drag = Some(TabDrag {
             pos,
             last: at,
             before: self.layout_now(),
@@ -1472,7 +1472,7 @@ impl App {
     /// The direction check stops a narrow tab dragged over a wide one from swapping
     /// back and forth, since after the swap the pointer is still over the wide tab.
     pub(crate) fn tab_drag_move(&mut self, x: f64, y: f64) {
-        let Some(drag) = self.tab_drag.as_ref() else {
+        let Some(drag) = self.frames[self.focused].tab_drag.as_ref() else {
             return;
         };
         let (pos, last) = (drag.pos, drag.last);
@@ -1484,7 +1484,7 @@ impl App {
             self.tab_at_pixel(x)
         };
         let target = over.and_then(|over| drag_step(pos, over, at - last));
-        if let Some(drag) = self.tab_drag.as_mut() {
+        if let Some(drag) = self.frames[self.focused].tab_drag.as_mut() {
             drag.last = at;
             if let Some(to) = target {
                 drag.pos = to;
@@ -1503,7 +1503,7 @@ impl App {
     /// The button was released (or the pointer left the window): end the drag, and
     /// record the whole move as ONE layout change, so a single `U` puts it back.
     pub(crate) fn end_tab_drag(&mut self) {
-        if let Some(drag) = self.tab_drag.take() {
+        if let Some(drag) = self.frames[self.focused].tab_drag.take() {
             self.record_layout(
                 crate::layout::ChangeKind::Reorder,
                 drag.before,

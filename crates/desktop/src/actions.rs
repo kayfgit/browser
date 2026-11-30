@@ -975,8 +975,8 @@ impl App {
         crate::config::save(&self.config);
         // Each takes effect now: lazy loading off loads the remaining tabs, the
         // strip repaints without the speaker or the hover state.
-        if self.tab_hover.is_some() {
-            self.update_tab_hover(Some(self.cursor_pos));
+        if self.frames[self.focused].tab_hover.is_some() {
+            self.update_tab_hover(Some(self.frames[self.focused].cursor_pos));
         }
         self.refresh_visibility();
         self.apply_focus_trace();

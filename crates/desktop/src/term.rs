@@ -506,7 +506,7 @@ impl App {
         pty_term::RenderOpts {
             text_styles: self.config.setting("term.text_styles"),
             cursor_shapes: self.config.setting("term.cursor_shape"),
-            focused: self.window_focused,
+            focused: self.frames[self.focused].has_focus,
             blink_on: blink_phase(self.term_blink_at.elapsed()).0,
             shell_marks: self.config.setting("term.shell_integration"),
         }
@@ -525,7 +525,7 @@ impl App {
     /// Whether the focused terminal shows a blinking cursor: the window is focused,
     /// keys go to the terminal, and its cursor style blinks.
     pub(crate) fn term_cursor_blinks(&self) -> bool {
-        self.window_focused
+        self.frames[self.focused].has_focus
             && self.mode == ModeKind::Passthrough
             && self
                 .active
@@ -790,7 +790,7 @@ impl App {
                 .and_then(|t| t.term())
                 .is_some_and(|s| s.id == id)
         });
-        let window_focused = self.window_focused;
+        let window_focused = self.frames[self.focused].has_focus;
         let Some(s) = self.term_session_mut(id) else {
             return;
         };
@@ -918,7 +918,7 @@ impl App {
         // Swallow the stray `Tab` that Alt+Tab delivers right as the window regains
         // focus — otherwise it gets typed into the shell.
         if matches!(key.logical_key, Key::Tab)
-            && self.last_focus_gain.elapsed() < Duration::from_millis(150)
+            && self.frames[self.focused].last_focus_gain.elapsed() < Duration::from_millis(150)
         {
             return;
         }
@@ -1398,7 +1398,7 @@ impl App {
     /// a hint that Ctrl+click opens it. Called as the pointer moves and as Ctrl goes
     /// down or up; cheap when Ctrl isn't held and nothing was hovered.
     pub(crate) fn term_link_hover(&mut self) {
-        let (x, y) = self.cursor_pos;
+        let (x, y) = self.frames[self.focused].cursor_pos;
         let want = if self.config.setting("term.links") && self.modifiers.control_key() {
             self.pane_at_pixel(x, y).and_then(|(tab, rect)| {
                 let (col, row, _) = self.term_cell_at(tab, rect, x, y)?;
@@ -1436,7 +1436,7 @@ impl App {
         if !self.config.setting("term.links") || !self.modifiers.control_key() {
             return false;
         }
-        let (x, y) = self.cursor_pos;
+        let (x, y) = self.frames[self.focused].cursor_pos;
         let Some((col, row, _)) = self.term_cell_at(tab, rect, x, y) else {
             return false;
         };
@@ -1574,7 +1574,7 @@ impl App {
         if self.modifiers.shift_key() {
             return false;
         }
-        let (x, y) = self.cursor_pos;
+        let (x, y) = self.frames[self.focused].cursor_pos;
         let Some(cell) = self.term_report_cell(tab, rect, x, y) else {
             return false;
         };
@@ -1592,7 +1592,7 @@ impl App {
     /// [`term_mouse_press`](Self::term_mouse_press) for whatever pane is under the
     /// pointer (the right and middle buttons, which don't focus or select).
     pub(crate) fn term_mouse_button_press(&mut self, button: u8) -> bool {
-        let (x, y) = self.cursor_pos;
+        let (x, y) = self.frames[self.focused].cursor_pos;
         match self.pane_at_pixel(x, y) {
             Some((tab, rect)) => self.term_mouse_press(tab, rect, button),
             None => false,
@@ -1610,7 +1610,7 @@ impl App {
         let Some(report) = self.term_mouse_report(held.tab) else {
             return true;
         };
-        let (x, y) = self.cursor_pos;
+        let (x, y) = self.frames[self.focused].cursor_pos;
         let cell = if at_last_cell {
             held.cell
         } else {
@@ -1683,7 +1683,7 @@ impl App {
             if notches == 0 {
                 return;
             }
-            let (x, y) = self.cursor_pos;
+            let (x, y) = self.frames[self.focused].cursor_pos;
             let Some(cell) = self.term_report_cell(tab, rect, x, y) else {
                 return;
             };
