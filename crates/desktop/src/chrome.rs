@@ -681,6 +681,7 @@ mod pane_paint_tests {
             messages: Vec::new(),
             input: String::new(),
             pending: false,
+            turn: 0,
             waiting: None,
             pending_prompt: None,
             buf,

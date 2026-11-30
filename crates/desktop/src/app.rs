@@ -285,6 +285,8 @@ pub(crate) enum UserEvent {
     /// agentic loop (run actions → feed results back → ask again).
     AiReply {
         id: u64,
+        /// The turn it answers (see `AiState::turn`).
+        turn: u64,
         convo: Vec<serde_json::Value>,
         round: u32,
         result: Result<crate::ai::AiStep, String>,
@@ -292,6 +294,7 @@ pub(crate) enum UserEvent {
     /// A Groq round for the `:ai` tab `id` was rate-limited and retries in `secs`.
     AiWaiting {
         id: u64,
+        turn: u64,
         secs: u64,
     },
     /// Esc reached a focused page in Normal mode (see [`crate::shellkeys`]): pull

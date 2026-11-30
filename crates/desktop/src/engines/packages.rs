@@ -341,6 +341,9 @@ impl App {
         let (id, name) = (done.package.id, done.package.name);
         crate::journal::log("engines", format!("{name}: {:?}", done.result));
         let (level, text, ok) = match (done.result, done.asked) {
+            (Err(e), _) if e == crate::progress::CANCELLED => {
+                (Level::Msg, format!("{name} download cancelled"), false)
+            }
             (Ok(_), true) => (
                 Level::Msg,
                 format!("{name} installed: :engine {id} opens a page in it"),

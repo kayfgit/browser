@@ -15,6 +15,8 @@
 //! get connections of their own over HTTP/1.1, hence `update::client`'s `http1_only`.
 use std::collections::BTreeMap;
 use std::io::Read;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tao::event_loop::EventLoopProxy;
@@ -153,6 +155,46 @@ pub(crate) fn connections(config: &crate::config::Config) -> usize {
     }
 }
 
+/// The running downloads `:cancel` can stop: each job's key and its stop flag.
+static JOBS: Mutex<Vec<(&'static str, Arc<AtomicBool>)>> = Mutex::new(Vec::new());
+
+/// A running download, listed for [`cancel_all`] for as long as it's alive.
+pub(crate) struct Job {
+    pub(crate) stop: Arc<AtomicBool>,
+}
+
+impl Job {
+    pub(crate) fn start(key: &'static str) -> Job {
+        let stop = Arc::new(AtomicBool::new(false));
+        lock_jobs().push((key, stop.clone()));
+        Job { stop }
+    }
+}
+
+impl Drop for Job {
+    fn drop(&mut self) {
+        lock_jobs().retain(|(_, s)| !Arc::ptr_eq(s, &self.stop));
+    }
+}
+
+fn lock_jobs() -> std::sync::MutexGuard<'static, Vec<(&'static str, Arc<AtomicBool>)>> {
+    JOBS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// `:cancel`: stop every running download. Returns the jobs told to stop (each ends
+/// with [`FetchError::Cancelled`] at its next chunk).
+pub(crate) fn cancel_all() -> Vec<&'static str> {
+    let jobs = lock_jobs();
+    let mut keys = Vec::new();
+    for (key, stop) in jobs.iter() {
+        stop.store(true, Ordering::Relaxed);
+        if !keys.contains(key) {
+            keys.push(*key);
+        }
+    }
+    keys
+}
+
 /// Download `url` into memory, reporting progress as job `key` (shown as `label`).
 /// Blocking: run it off the UI thread.
 pub(crate) fn fetch(
@@ -163,7 +205,7 @@ pub(crate) fn fetch(
     connections: usize,
     proxy: &EventLoopProxy<UserEvent>,
 ) -> Result<Vec<u8>, FetchError> {
-    download(client, url, connections, &mut |got, total| {
+    download(client, url, key, connections, &mut |got, total| {
         let _ = proxy.send_event(UserEvent::Transfer {
             key,
             transfer: Transfer {
@@ -179,14 +221,16 @@ pub(crate) fn fetch(
 /// times a second. With more than one connection, a file the server can send in
 /// parts is fetched in pieces at the same time: GitHub's release files come several
 /// times faster that way on connections where each single one is held to a crawl.
-/// Blocking: run it off the UI thread.
+/// Blocking: run it off the UI thread. `:cancel` stops it, as job `key`.
 pub(crate) fn download(
     client: &reqwest::blocking::Client,
     url: &str,
+    key: &'static str,
     connections: usize,
     progress: &mut dyn FnMut(u64, Option<u64>),
 ) -> Result<Vec<u8>, FetchError> {
-    download_in(client, url, connections, PIECE, progress)
+    let job = Job::start(key);
+    download_in(client, url, connections, PIECE, &job.stop, progress)
 }
 
 fn download_in(
@@ -194,16 +238,17 @@ fn download_in(
     url: &str,
     connections: usize,
     piece: u64,
+    stop: &AtomicBool,
     progress: &mut dyn FnMut(u64, Option<u64>),
 ) -> Result<Vec<u8>, FetchError> {
     if connections <= 1 {
-        return whole(open(client, url, None)?, progress);
+        return whole(open(client, url, None)?, stop, progress);
     }
     // Ask for the first piece: the answer says whether the server sends parts, and
     // how big the file is.
     let first = open(client, url, Some((0, piece - 1)))?;
     if first.status() != reqwest::StatusCode::PARTIAL_CONTENT {
-        return whole(first, progress);
+        return whole(first, stop, progress);
     }
     let size = first
         .headers()
@@ -212,9 +257,9 @@ fn download_in(
         .and_then(content_range)
         .filter(|&(start, size)| start == 0 && size <= SPLIT_LIMIT);
     match size {
-        Some((_, size)) => split(client, url, first, size, connections, piece, progress),
+        Some((_, size)) => split(client, url, first, size, connections, piece, stop, progress),
         // A part with no usable size: start again in one piece.
-        None => whole(open(client, url, None)?, progress),
+        None => whole(open(client, url, None)?, stop, progress),
     }
 }
 
@@ -242,6 +287,7 @@ fn failed(e: impl std::fmt::Display) -> FetchError {
 /// Read a whole answer, reporting as it comes.
 fn whole(
     mut response: reqwest::blocking::Response,
+    stop: &AtomicBool,
     progress: &mut dyn FnMut(u64, Option<u64>),
 ) -> Result<Vec<u8>, FetchError> {
     let total = response.content_length();
@@ -250,6 +296,9 @@ fn whole(
     let mut last = Instant::now();
     progress(0, total);
     loop {
+        if stop.load(Ordering::Relaxed) {
+            return Err(FetchError::Cancelled);
+        }
         let n = response.read(&mut chunk).map_err(failed)?;
         if n == 0 {
             break;
@@ -270,6 +319,7 @@ type Piece<'a> = (u64, &'a mut [u8], Option<reqwest::blocking::Response>);
 
 /// Fetch a `size`-byte file in `piece`-sized parts over `connections` connections,
 /// the first part's answer (`first`) already open.
+#[allow(clippy::too_many_arguments)]
 fn split(
     client: &reqwest::blocking::Client,
     url: &str,
@@ -277,11 +327,12 @@ fn split(
     size: u64,
     connections: usize,
     piece: u64,
+    stop: &AtomicBool,
     progress: &mut dyn FnMut(u64, Option<u64>),
 ) -> Result<Vec<u8>, FetchError> {
     use std::collections::VecDeque;
-    use std::sync::atomic::{AtomicU64, Ordering};
-    use std::sync::{mpsc, Mutex};
+    use std::sync::atomic::AtomicU64;
+    use std::sync::mpsc;
 
     let mut data = vec![0u8; size as usize];
     let mut first = Some(first);
@@ -303,13 +354,13 @@ fn split(
             scope.spawn(move || {
                 let _done_tx = done_tx;
                 loop {
-                    if error.lock().unwrap().is_some() {
+                    if error.lock().unwrap().is_some() || stop.load(Ordering::Relaxed) {
                         return;
                     }
                     let Some((start, part, open)) = queue.lock().unwrap().pop_front() else {
                         return;
                     };
-                    if let Err(e) = fetch_piece(client, url, start, part, open, got) {
+                    if let Err(e) = fetch_piece(client, url, start, part, open, got, stop) {
                         error.lock().unwrap().get_or_insert(e);
                         return;
                     }
@@ -322,6 +373,10 @@ fn split(
             progress(got.load(Ordering::Relaxed), Some(size));
         }
     });
+    // Asked to stop: that's the outcome, even if the last pieces made it.
+    if stop.load(Ordering::Relaxed) {
+        return Err(FetchError::Cancelled);
+    }
     if let Some(e) = error.into_inner().unwrap() {
         return Err(e);
     }
@@ -338,8 +393,8 @@ fn fetch_piece(
     part: &mut [u8],
     mut open: Option<reqwest::blocking::Response>,
     got: &std::sync::atomic::AtomicU64,
+    stop: &AtomicBool,
 ) -> Result<(), FetchError> {
-    use std::sync::atomic::Ordering;
     let end = start + part.len() as u64 - 1;
     let mut last = None;
     for _ in 0..TRIES {
@@ -350,6 +405,9 @@ fn fetch_piece(
                 None => open_part(client, url, (start, end))?,
             };
             while filled < part.len() {
+                if stop.load(Ordering::Relaxed) {
+                    return Err(FetchError::Cancelled);
+                }
                 let n = response.read(&mut part[filled..]).map_err(failed)?;
                 if n == 0 {
                     return Err(failed("the connection ended early"));
@@ -361,6 +419,8 @@ fn fetch_piece(
         };
         match attempt() {
             Ok(()) => return Ok(()),
+            // Stopping isn't worth another try.
+            Err(FetchError::Cancelled) => return Err(FetchError::Cancelled),
             Err(e) => {
                 got.fetch_sub(filled as u64, Ordering::Relaxed);
                 last = Some(e);
@@ -402,13 +462,20 @@ fn content_range(value: &str) -> Option<(u64, u64)> {
 pub(crate) enum FetchError {
     /// The server has no such file (a release without that package).
     NotFound,
+    /// `:cancel` stopped it.
+    Cancelled,
     Other(String),
 }
+
+/// How a download stopped by `:cancel` reads, so its job can tell a cancel from a
+/// failure once the error is a string.
+pub(crate) const CANCELLED: &str = "cancelled";
 
 impl std::fmt::Display for FetchError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             FetchError::NotFound => f.write_str("download failed: not found"),
+            FetchError::Cancelled => f.write_str(CANCELLED),
             FetchError::Other(e) => f.write_str(e),
         }
     }
@@ -417,6 +484,7 @@ impl std::fmt::Display for FetchError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     fn t(got: u64, total: Option<u64>) -> Transfer {
         Transfer {
@@ -560,9 +628,14 @@ mod tests {
         let body = file(10 * 64 * 1024 + 1234);
         let server = serve(body.clone(), true, None);
         let mut reports = Vec::new();
-        let got = download_in(&client(), &server.url, 4, TEST_PIECE, &mut |g, t| {
-            reports.push((g, t))
-        })
+        let got = download_in(
+            &client(),
+            &server.url,
+            4,
+            TEST_PIECE,
+            &AtomicBool::new(false),
+            &mut |g, t| reports.push((g, t)),
+        )
         .unwrap();
         assert!(got == body, "the pieces join into the same file");
         let ranges = server.ranges.lock().unwrap().clone();
@@ -580,7 +653,15 @@ mod tests {
     fn a_server_without_ranges_sends_it_whole() {
         let body = file(5 * 64 * 1024);
         let server = serve(body.clone(), false, None);
-        let got = download_in(&client(), &server.url, 4, TEST_PIECE, &mut |_, _| {}).unwrap();
+        let got = download_in(
+            &client(),
+            &server.url,
+            4,
+            TEST_PIECE,
+            &AtomicBool::new(false),
+            &mut |_, _| {},
+        )
+        .unwrap();
         assert!(got == body);
         assert_eq!(server.ranges.lock().unwrap().len(), 1, "no second request");
     }
@@ -589,7 +670,15 @@ mod tests {
     fn one_connection_asks_for_the_whole_file() {
         let body = file(3 * 64 * 1024);
         let server = serve(body.clone(), true, None);
-        let got = download_in(&client(), &server.url, 1, TEST_PIECE, &mut |_, _| {}).unwrap();
+        let got = download_in(
+            &client(),
+            &server.url,
+            1,
+            TEST_PIECE,
+            &AtomicBool::new(false),
+            &mut |_, _| {},
+        )
+        .unwrap();
         assert!(got == body);
         assert_eq!(*server.ranges.lock().unwrap(), vec![None]);
     }
@@ -598,7 +687,15 @@ mod tests {
     fn a_file_smaller_than_a_piece_takes_one_request() {
         let body = file(1000);
         let server = serve(body.clone(), true, None);
-        let got = download_in(&client(), &server.url, 4, TEST_PIECE, &mut |_, _| {}).unwrap();
+        let got = download_in(
+            &client(),
+            &server.url,
+            4,
+            TEST_PIECE,
+            &AtomicBool::new(false),
+            &mut |_, _| {},
+        )
+        .unwrap();
         assert!(got == body);
         assert_eq!(server.ranges.lock().unwrap().len(), 1);
     }
@@ -607,7 +704,15 @@ mod tests {
     fn a_piece_cut_short_is_fetched_again() {
         let body = file(6 * 64 * 1024);
         let server = serve(body.clone(), true, Some(3 * 64 * 1024));
-        let got = download_in(&client(), &server.url, 3, TEST_PIECE, &mut |_, _| {}).unwrap();
+        let got = download_in(
+            &client(),
+            &server.url,
+            3,
+            TEST_PIECE,
+            &AtomicBool::new(false),
+            &mut |_, _| {},
+        )
+        .unwrap();
         assert!(got == body);
         assert_eq!(
             server.ranges.lock().unwrap().len(),
@@ -621,9 +726,56 @@ mod tests {
         let server = serve(file(10), true, None);
         let url = server.url.replace("file.zip", "missing");
         assert!(matches!(
-            download_in(&client(), &url, 4, TEST_PIECE, &mut |_, _| {}),
+            download_in(
+                &client(),
+                &url,
+                4,
+                TEST_PIECE,
+                &AtomicBool::new(false),
+                &mut |_, _| {}
+            ),
             Err(FetchError::NotFound)
         ));
+    }
+
+    /// `:cancel` during a download: the flag is raised from the first progress report
+    /// (which comes before any data), and the download stops instead of finishing.
+    fn cancelled_from_the_start(connections: usize, ranges: bool) {
+        let body = file(10 * 64 * 1024);
+        let server = serve(body, ranges, None);
+        let stop = AtomicBool::new(false);
+        let result = download_in(
+            &client(),
+            &server.url,
+            connections,
+            TEST_PIECE,
+            &stop,
+            &mut |_, _| stop.store(true, Ordering::Relaxed),
+        );
+        assert!(
+            matches!(result, Err(FetchError::Cancelled)),
+            "{connections} connection(s), ranges {ranges}: {:?}",
+            result.map(|d| d.len())
+        );
+    }
+
+    #[test]
+    fn a_cancelled_download_stops() {
+        cancelled_from_the_start(1, true);
+        cancelled_from_the_start(4, true);
+        cancelled_from_the_start(4, false);
+    }
+
+    #[test]
+    fn cancel_all_raises_every_running_jobs_flag() {
+        let (a, b) = (Job::start("test-a"), Job::start("test-b"));
+        assert!(!a.stop.load(Ordering::Relaxed));
+        let cancelled = cancel_all();
+        assert!(cancelled.contains(&"test-a") && cancelled.contains(&"test-b"));
+        assert!(a.stop.load(Ordering::Relaxed) && b.stop.load(Ordering::Relaxed));
+        drop((a, b));
+        // A finished job is no longer listed.
+        assert!(!cancel_all().iter().any(|k| k.starts_with("test-")));
     }
 
     #[test]
@@ -646,11 +798,11 @@ mod tests {
             env!("CARGO_PKG_VERSION")
         );
         let c = crate::update::client(900).unwrap();
-        let sha = download(&c, &format!("{url}.sha256"), 1, &mut |_, _| {}).unwrap();
+        let sha = download(&c, &format!("{url}.sha256"), "test", 1, &mut |_, _| {}).unwrap();
         let expected = crate::update::parse_checksum(&String::from_utf8_lossy(&sha)).unwrap();
         for connections in [CONNECTIONS, 1] {
             let started = Instant::now();
-            let zip = download(&c, &url, connections, &mut |_, _| {}).unwrap();
+            let zip = download(&c, &url, "test", connections, &mut |_, _| {}).unwrap();
             assert_eq!(crate::update::sha256_hex(&zip), expected);
             eprintln!(
                 "{connections} connection(s): {:.1} MB in {:.1}s",

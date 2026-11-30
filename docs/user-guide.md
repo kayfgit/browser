@@ -321,6 +321,9 @@ Other protections and toggles:
   get a red warning. Progress shows in the status bar; `:downloads` lists this session's
   downloads (`Enter` opens one, `e` shows it in its folder, `d` cancels or forgets it), and
   `:downloads dir <path>` changes where they go.
+- `:cancel` (or `:stop`) stops everything in progress at once: an update or engine
+  download (`:update install`, `:engine install`), every page download, and `:ai` answers
+  still coming in. The bar says what it stopped.
 - When a site asks for a permission (camera, microphone, location, notifications,
   downloading several files at once, …) the bar asks you instead of Edge's pop-up:
   `y` or `Enter` allows it, `n` or `Esc` blocks it. The site remembers your answer.

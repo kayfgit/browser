@@ -175,8 +175,10 @@ fn download(
             proxy,
         )
         .map_err(|e| e.to_string())?,
-        None => crate::progress::download(&c, &release.msi_url, connections, &mut |_, _| {})
-            .map_err(|e| e.to_string())?,
+        None => {
+            crate::progress::download(&c, &release.msi_url, "update", connections, &mut |_, _| {})
+                .map_err(|e| e.to_string())?
+        }
     };
     if sha256_hex(&msi) != expected {
         return Err(
@@ -603,11 +605,13 @@ impl App {
                 Err(e) => format!("download failed: {e}"),
             },
         );
+        let cancelled = matches!(&result, Err(e) if e == crate::progress::CANCELLED);
         if now {
             self.update_installing = false;
             // `:update install` showed its progress; its outcome takes that place.
             let (text, ok) = match &result {
                 Ok(s) => (format!("update {} downloaded: installing", s.version), true),
+                Err(_) if cancelled => ("update download cancelled".to_string(), false),
                 Err(e) => (format!("update failed: {e}"), false),
             };
             self.transfers.done("update", text, ok, Instant::now());
@@ -615,6 +619,10 @@ impl App {
         }
         let staged = match result {
             Ok(staged) => staged,
+            Err(_) if cancelled => {
+                self.record(crate::pages::Level::Msg, "update download cancelled");
+                return;
+            }
             Err(error) => {
                 if now {
                     self.record(crate::pages::Level::Err, &format!("update failed: {error}"));

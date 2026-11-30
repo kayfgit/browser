@@ -96,6 +96,8 @@ pub(crate) const BUILTIN_VERBS: &[&str] = &[
     "l",
     "update",
     "upgrade",
+    "cancel",
+    "stop",
     "inspect",
     "devtools",
     "source",
@@ -267,6 +269,7 @@ pub(crate) const COMMANDS: &[&str] = &[
     "inspect",
     "source",
     "update",
+    "cancel",
     // Last, so it can't shadow `:f`/`:fo`… (fullscreen/forward/freeze) — `:fa` is
     // unambiguous and reaches it.
     "favorites",
@@ -602,6 +605,9 @@ impl App {
             // Developer tools and page source for the active page (F12, Ctrl+Shift+U).
             // Check for a newer release, install it now, or choose how updates happen.
             "update" | "upgrade" => self.update_command(rest),
+            // Stop what's in progress: downloads (the browser's own and pages'), and
+            // `:ai` answers still coming in.
+            "cancel" | "stop" => self.cancel_in_progress(),
             "inspect" | "devtools" => self.inspect_active(),
             "source" | "viewsource" | "src" => self.view_source_active(),
             "next" | "tabnext" | "tn" => self.switch_tab(1),
