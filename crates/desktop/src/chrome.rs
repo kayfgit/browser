@@ -1205,10 +1205,10 @@ impl App {
     /// One [`TabEntry`] per tab-strip entry (one per tmux-style window), in order. A
     /// split window is labelled by its focused pane with a ` ⁝N` pane-count suffix so it
     /// reads as one entry containing N panes. The `:ai` singleton has no window, so it's
-    /// omitted — see [`window_strip`](App::window_strip).
+    /// omitted — see [`entry_strip`](App::entry_strip).
     pub(crate) fn tab_labels(&self) -> Vec<TabEntry> {
-        let aw = self.active_window();
-        self.window_strip()
+        let aw = self.active_entry();
+        self.entry_strip()
             .into_iter()
             .enumerate()
             .filter_map(|(wi, (rep, panes))| {
@@ -1253,7 +1253,7 @@ impl App {
                 // while off screen: ✓ / ✗ / • before its label until you look.
                 if self.config.setting("term.notify_done") {
                     let mut leaves = Vec::new();
-                    if let Some(tree) = self.windows.get(wi) {
+                    if let Some(tree) = self.entries.get(wi) {
                         tree.leaves(&mut leaves);
                     }
                     let news = leaves

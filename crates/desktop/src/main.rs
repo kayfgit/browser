@@ -376,7 +376,7 @@ fn main() -> Result<()> {
         saved: bookmarks::load(),
         closed_tabs: Vec::new(),
         fs_from_page: false,
-        windows: Vec::new(),
+        entries: Vec::new(),
         pane_focus: panes::PaneFocus::default(),
         pending_prefix: None,
         layout_history: layout::LayoutHistory::default(),

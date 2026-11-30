@@ -587,10 +587,10 @@ pub(crate) struct App {
     /// (unsplit) tab is a lone `Leaf`; `:split`/`:vsplit` grows the ACTIVE window's
     /// tree with a new pane rather than adding a strip entry — so a split's panes are
     /// "contained in one tab", like tmux. The active window is the one whose tree holds
-    /// the active tab (see [`active_window`](Self::active_window)); the `:ai` singleton
+    /// the active tab (see [`active_entry`](Self::active_entry)); the `:ai` singleton
     /// has no window (it overlays the whole band when summoned). Every non-AI tab is a
     /// leaf in exactly one window.
-    pub(crate) windows: Vec<PaneNode>,
+    pub(crate) entries: Vec<PaneNode>,
     /// Last focused pane in each window, retained while another window is shown.
     pub(crate) pane_focus: crate::panes::PaneFocus,
     /// The Normal-mode prefix key (`Ctrl+W` or `y`) waiting for its second key, and
@@ -811,7 +811,7 @@ impl App {
     /// (`:sidebar`), a tab is open, and the chrome is showing. At most half the window,
     /// so a tiny window still has room for the page.
     pub(crate) fn sidebar_w(&self) -> u32 {
-        if !self.theme.sidebar || self.windows.is_empty() || self.chrome_hidden() {
+        if !self.theme.sidebar || self.entries.is_empty() || self.chrome_hidden() {
             0
         } else {
             self.scaled(SIDEBAR_W).min(self.inner().0 / 2)
@@ -901,7 +901,7 @@ impl App {
     pub(crate) fn tab_bar_h(&self) -> u32 {
         // The strip shows one entry per window; with none (only the AI overlay, or
         // nothing open) it collapses to zero height so the welcome screen stays clean.
-        let no_visible_tabs = self.windows.is_empty();
+        let no_visible_tabs = self.entries.is_empty();
         if no_visible_tabs || self.chrome_hidden() || self.theme.sidebar {
             0
         } else {
@@ -1710,7 +1710,7 @@ impl App {
         self.tabs.clear();
         // Windows reference tab indices; drop them in lock-step so a stray post-quit
         // redraw can't index the now-empty tab list through a stale window.
-        self.windows.clear();
+        self.entries.clear();
         self.active = None;
         crate::journal::log("exit", "shutdown complete");
     }
@@ -1787,12 +1787,13 @@ impl App {
                 cwd,
             });
         }
-        // Encode each window's split tree (dropping windows whose tabs were all skipped),
-        // so `:w` remembers the layout and reopening restores it.
+        // Encode each strip entry's split tree (dropping entries whose tabs were all
+        // skipped), so `:w` remembers the layout and reopening restores it. The session
+        // file keeps calling them `windows`.
         let windows = self
-            .windows
+            .entries
             .iter()
-            .filter_map(|tree| crate::panes::encode_window(tree, &live_to_saved))
+            .filter_map(|tree| crate::panes::encode_entry(tree, &live_to_saved))
             .collect();
         // Remember the window placement (outer position + inner size) so it reopens
         // exactly where it was.
@@ -1879,7 +1880,7 @@ impl App {
             let mut rebuilt: Vec<PaneNode> = s
                 .windows
                 .iter()
-                .filter_map(|enc| crate::panes::decode_window(enc, &saved_to_live))
+                .filter_map(|enc| crate::panes::decode_entry(enc, &saved_to_live))
                 .collect();
             let mut covered = vec![false; self.tabs.len()];
             let mut leaves = Vec::new();
@@ -1896,7 +1897,7 @@ impl App {
                     rebuilt.push(PaneNode::Leaf(i));
                 }
             }
-            self.windows = rebuilt;
+            self.entries = rebuilt;
         }
         // Prefer the saved active tab's new index; fall back to the first tab that
         // actually opened. Nothing opened synchronously (an all-`read` session, or an

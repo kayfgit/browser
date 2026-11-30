@@ -42,7 +42,7 @@ impl TabId {
 /// The tab strip's pane trees and the focused tab, with [`TabId`]s at the leaves.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Layout {
-    windows: Vec<PaneNode>,
+    entries: Vec<PaneNode>,
     active: Option<TabId>,
 }
 
@@ -145,11 +145,11 @@ fn map_leaves(node: &PaneNode, f: &mut impl FnMut(usize) -> Option<usize>) -> Op
     }
 }
 
-/// `windows` (tab indices) as a [`Layout`] (tab ids), given each tab's id.
-fn to_layout(windows: &[PaneNode], active: Option<usize>, ids: &[TabId]) -> Layout {
+/// `entries` (tab indices) as a [`Layout`] (tab ids), given each tab's id.
+fn to_layout(entries: &[PaneNode], active: Option<usize>, ids: &[TabId]) -> Layout {
     let mut id_of = |i: usize| ids.get(i).map(|id| id.0 as usize);
     Layout {
-        windows: windows
+        entries: entries
             .iter()
             .filter_map(|tree| map_leaves(tree, &mut id_of))
             .collect(),
@@ -207,35 +207,35 @@ fn replace_node(
 /// before it closed), focused. It goes back beside the panes it shared a split with
 /// (same side, same direction and size) if any of them are still open — the nearest
 /// split first, so a pane whose neighbour closed too lands next to the next one out.
-/// Otherwise it's its own window again, at its old place in the strip (after the
-/// nearest window before it that's still open). `old` still being open — the page was
-/// replaced, not closed — puts it in a window right after that one.
+/// Otherwise it's its own entry again, at its old place in the strip (after the
+/// nearest entry before it that's still open). `old` still being open — the page was
+/// replaced, not closed — puts it in an entry right after that one.
 fn put_back(now: &Layout, before: &Layout, old: TabId, new: TabId) -> Layout {
     let (old, new) = (old.0 as usize, new.0 as usize);
-    // `new` already sits in a window of its own; take it out to place it.
-    let mut windows: Vec<PaneNode> = now
-        .windows
+    // `new` already sits in an entry of its own; take it out to place it.
+    let mut entries: Vec<PaneNode> = now
+        .entries
         .iter()
         .filter_map(|tree| map_leaves(tree, &mut |t| (t != new).then_some(t)))
         .collect();
     let leaf = PaneNode::Leaf(new);
     let window_of =
-        |windows: &[PaneNode], tab: usize| windows.iter().position(|t| t.contains_leaf(tab));
-    let placed = |windows| Layout {
-        windows,
+        |entries: &[PaneNode], tab: usize| entries.iter().position(|t| t.contains_leaf(tab));
+    let placed = |entries| Layout {
+        entries,
         active: Some(TabId(new as u64)),
     };
-    if let Some(w) = window_of(&windows, old) {
-        windows.insert(w + 1, leaf);
-        return placed(windows);
+    if let Some(w) = window_of(&entries, old) {
+        entries.insert(w + 1, leaf);
+        return placed(entries);
     }
-    let Some(w) = window_of(&before.windows, old) else {
-        windows.push(leaf);
-        return placed(windows);
+    let Some(w) = window_of(&before.entries, old) else {
+        entries.push(leaf);
+        return placed(entries);
     };
-    let open = |tab: &usize| window_of(&windows, *tab).is_some();
+    let open = |tab: &usize| window_of(&entries, *tab).is_some();
     let mut path = Vec::new();
-    path_to(&before.windows[w], old, &mut path);
+    path_to(&before.entries[w], old, &mut path);
     for (split, first) in path {
         let PaneNode::Split { dir, ratio, a, b } = split else {
             continue;
@@ -245,7 +245,7 @@ fn put_back(now: &Layout, before: &Layout, old: TabId, new: TabId) -> Layout {
         let Some(&anchor) = survivors.first() else {
             continue;
         };
-        let wi = window_of(&windows, anchor).expect("an open tab has a window");
+        let wi = window_of(&entries, anchor).expect("an open tab has an entry");
         // The whole neighbouring subtree if it's still together, else just one of its panes.
         survivors.sort_unstable();
         let whole = |n: &PaneNode| {
@@ -266,39 +266,39 @@ fn put_back(now: &Layout, before: &Layout, old: TabId, new: TabId) -> Layout {
                 b: Box::new(b),
             }
         };
-        let tree = &windows[wi];
-        windows[wi] = replace_node(tree, &whole, &wrap)
+        let tree = &entries[wi];
+        entries[wi] = replace_node(tree, &whole, &wrap)
             .or_else(|| replace_node(tree, &|n| *n == PaneNode::Leaf(anchor), &wrap))
             .expect("the anchor pane is in its window");
-        return placed(windows);
+        return placed(entries);
     }
-    // Its own window: after the nearest earlier window still open, else before the
+    // Its own entry: after the nearest earlier entry still open, else before the
     // nearest later one.
     let first_open = |tree: &PaneNode| {
         leaves_of(tree)
             .into_iter()
-            .find_map(|t| window_of(&windows, t))
+            .find_map(|t| window_of(&entries, t))
     };
-    let at = before.windows[..w]
+    let at = before.entries[..w]
         .iter()
         .rev()
         .find_map(|t| first_open(t).map(|i| i + 1))
-        .or_else(|| before.windows[w + 1..].iter().find_map(first_open))
-        .unwrap_or(windows.len());
-    windows.insert(at, leaf);
-    placed(windows)
+        .or_else(|| before.entries[w + 1..].iter().find_map(first_open))
+        .unwrap_or(entries.len());
+    entries.insert(at, leaf);
+    placed(entries)
 }
 
 /// A [`Layout`] as tab-index trees for the tabs that exist now (`ids`, in tab order),
 /// dropping panes whose tab is gone; `unplaced` lists the tabs it doesn't mention.
 fn from_layout(layout: &Layout, ids: &[TabId]) -> (Vec<PaneNode>, Option<usize>) {
     let index_of = |id: u64| ids.iter().position(|t| t.0 == id);
-    let windows = layout
-        .windows
+    let entries = layout
+        .entries
         .iter()
         .filter_map(|tree| map_leaves(tree, &mut |id| index_of(id as u64)))
         .collect();
-    (windows, layout.active.and_then(|id| index_of(id.0)))
+    (entries, layout.active.and_then(|id| index_of(id.0)))
 }
 
 impl App {
@@ -308,12 +308,12 @@ impl App {
 
     /// The current layout, for recording a change.
     pub(crate) fn layout_now(&self) -> Layout {
-        to_layout(&self.windows, self.active, &self.tab_ids())
+        to_layout(&self.entries, self.active, &self.tab_ids())
     }
 
-    /// `windows` and `active` (tab indices, in the current tabs) as a [`Layout`].
-    pub(crate) fn layout_of(&self, windows: &[PaneNode], active: Option<usize>) -> Layout {
-        to_layout(windows, active, &self.tab_ids())
+    /// `entries` and `active` (tab indices, in the current tabs) as a [`Layout`].
+    pub(crate) fn layout_of(&self, entries: &[PaneNode], active: Option<usize>) -> Layout {
+        to_layout(entries, active, &self.tab_ids())
     }
 
     /// Record a layout change that took the layout from `before` to what it is now.
@@ -360,7 +360,7 @@ impl App {
         })
     }
 
-    /// Open `saved` again as tab `id`, in a window of its own for now. False when
+    /// Open `saved` again as tab `id`, in an entry of its own for now. False when
     /// nothing opened.
     pub(crate) fn reopen_saved(&mut self, saved: &SavedTab, id: TabId) -> bool {
         let count = self.tabs.len();
@@ -430,7 +430,7 @@ impl App {
         self.layout_history.undo.push(change);
     }
 
-    /// Bring back closed tabs under their old ids, each as its own window for now
+    /// Bring back closed tabs under their old ids, each as its own entry for now
     /// ([`set_layout`](Self::set_layout) then puts it in place).
     fn reopen_tabs(&mut self, tabs: &[(TabId, Reopen)]) {
         for (id, how) in tabs {
@@ -440,7 +440,7 @@ impl App {
             match how {
                 Reopen::Blank => {
                     self.active = None;
-                    let i = self.push_tab_window(Tab::blank());
+                    let i = self.push_tab_entry(Tab::blank());
                     self.tabs[i].id = *id;
                 }
                 Reopen::Saved(saved) => {
@@ -459,22 +459,22 @@ impl App {
     }
 
     /// Arrange the tabs as `target` says. Panes whose tab is gone are dropped, and a
-    /// tab it doesn't mention keeps a window of its own.
+    /// tab it doesn't mention keeps an entry of its own.
     fn set_layout(&mut self, target: &Layout) {
-        let (mut windows, active) = from_layout(target, &self.tab_ids());
+        let (mut entries, active) = from_layout(target, &self.tab_ids());
         let mut placed = Vec::new();
-        for tree in &windows {
+        for tree in &entries {
             tree.leaves(&mut placed);
         }
         for (i, tab) in self.tabs.iter().enumerate() {
             if tab.ai().is_none() && !placed.contains(&i) {
-                windows.push(PaneNode::Leaf(i));
+                entries.push(PaneNode::Leaf(i));
             }
         }
-        self.windows = windows;
+        self.entries = entries;
         self.active = active
             .or(self.active.filter(|&a| a < self.tabs.len()))
-            .or_else(|| self.windows.first().map(|w| self.pane_focus.target(w)));
+            .or_else(|| self.entries.first().map(|w| self.pane_focus.target(w)));
         self.mode = ModeKind::Normal;
         self.find_reset();
         self.refresh_visibility();
@@ -503,8 +503,8 @@ mod tests {
         // Tab 0 alone, tabs 1 and 2 split; tab 2 focused.
         let before = to_layout(&[PaneNode::Leaf(0), split(1, 2)], Some(2), &ids);
         // Tab 0 closes: the others are now at 0 and 1.
-        let (windows, active) = from_layout(&before, &ids[1..]);
-        assert_eq!(windows, vec![split(0, 1)]);
+        let (entries, active) = from_layout(&before, &ids[1..]);
+        assert_eq!(entries, vec![split(0, 1)]);
         assert_eq!(active, Some(1));
     }
 
@@ -512,8 +512,8 @@ mod tests {
     fn a_pane_whose_tab_is_gone_collapses_its_split() {
         let ids = [TabId::new(), TabId::new()];
         let layout = to_layout(&[split(0, 1)], Some(1), &ids);
-        let (windows, active) = from_layout(&layout, &ids[..1]);
-        assert_eq!(windows, vec![PaneNode::Leaf(0)]);
+        let (entries, active) = from_layout(&layout, &ids[..1]);
+        assert_eq!(entries, vec![PaneNode::Leaf(0)]);
         assert_eq!(active, None);
     }
 
@@ -527,9 +527,9 @@ mod tests {
     }
 
     /// A layout over tab ids 1, 2, … written straight into the leaves.
-    fn lay(windows: Vec<PaneNode>) -> Layout {
+    fn lay(entries: Vec<PaneNode>) -> Layout {
         Layout {
-            windows,
+            entries,
             active: None,
         }
     }
@@ -538,14 +538,14 @@ mod tests {
     const N: usize = 10;
     use PaneNode::Leaf;
 
-    /// Put tab 9 (`X`) back from `before`; it reopened as itself, its own window at
+    /// Put tab 9 (`X`) back from `before`; it reopened as itself, its own entry at
     /// the end of `now` like a new tab.
     fn back(now: Vec<PaneNode>, before: Vec<PaneNode>) -> Vec<PaneNode> {
         let mut now = now;
         now.push(Leaf(X));
         let placed = put_back(&lay(now), &lay(before), TabId(X as u64), TabId(X as u64));
         assert_eq!(placed.active, Some(TabId(X as u64)));
-        placed.windows
+        placed.entries
     }
 
     #[test]
@@ -597,12 +597,12 @@ mod tests {
             TabId(1),
             TabId(N as u64),
         );
-        assert_eq!(placed.windows, vec![Leaf(1), Leaf(N), Leaf(2)]);
+        assert_eq!(placed.entries, vec![Leaf(1), Leaf(N), Leaf(2)]);
     }
 
     fn change(kind: ChangeKind, n: usize) -> Change {
         let layout = Layout {
-            windows: vec![PaneNode::Leaf(n)],
+            entries: vec![PaneNode::Leaf(n)],
             active: None,
         };
         Change {
@@ -621,7 +621,7 @@ mod tests {
         h.push(change(ChangeKind::Resize, 1));
         h.push(change(ChangeKind::Resize, 2));
         assert_eq!(h.undo.len(), 1);
-        assert_eq!(h.undo[0].after.windows, vec![PaneNode::Leaf(2)]);
+        assert_eq!(h.undo[0].after.entries, vec![PaneNode::Leaf(2)]);
         h.push(change(ChangeKind::Close, 3));
         assert_eq!(h.undo.len(), 2);
         h.redo.push(change(ChangeKind::Split, 4));
@@ -636,6 +636,6 @@ mod tests {
             h.push(change(ChangeKind::Close, n));
         }
         assert_eq!(h.undo.len(), LIMIT);
-        assert_eq!(h.undo[0].before.windows, vec![PaneNode::Leaf(5)]);
+        assert_eq!(h.undo[0].before.entries, vec![PaneNode::Leaf(5)]);
     }
 }

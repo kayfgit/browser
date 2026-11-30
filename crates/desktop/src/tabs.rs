@@ -543,7 +543,7 @@ impl App {
     /// Under a split, new content fills the focused pane only when that pane is a
     /// fresh BLANK one (that's how `:split` then `:te`/`:read`/`:res` fills it). A pane
     /// already showing something is never clobbered: the new tab opens as its own
-    /// tab-strip window and the split stays intact behind it — the ":res opened over
+    /// tab-strip entry and the split stays intact behind it — the ":res opened over
     /// my webview pane" bug. An EXPLICIT new-tab request (`:open -t`, `:tabopen`, an
     /// `F` hint, a popup) always escapes the split — see
     /// [`place_tab_escaping_split`](Self::place_tab_escaping_split).
@@ -558,7 +558,7 @@ impl App {
     }
 
     /// [`place_tab`](Self::place_tab) for explicit new-tab requests: under a split,
-    /// `new_tab` opens the page as its OWN tab-strip window (the split window stays
+    /// `new_tab` opens the page as its OWN tab-strip entry (the split entry stays
     /// intact behind it) rather than clobbering the focused pane — the ":open -t put
     /// the tab into my split" bug. Without a split (or without `new_tab`) it behaves
     /// exactly like `place_tab`.
@@ -602,10 +602,10 @@ impl App {
             _ => {
                 self.tabs.push(tab);
                 let idx = self.tabs.len() - 1;
-                // A brand-new content tab becomes its own tab-strip window. The `:ai`
+                // A brand-new content tab becomes its own tab-strip entry. The `:ai`
                 // singleton is windowless (it overlays the band), so it never gets one.
                 if self.tabs[idx].ai().is_none() {
-                    self.windows.push(PaneNode::Leaf(idx));
+                    self.entries.push(PaneNode::Leaf(idx));
                 }
                 self.active = Some(idx);
             }
@@ -615,12 +615,12 @@ impl App {
         self.window.request_redraw();
     }
 
-    /// Push a brand-new standalone content tab as its own tab-strip window and return
+    /// Push a brand-new standalone content tab as its own tab-strip entry and return
     /// its index (does NOT change focus). For raw pushes that bypass `place_tab`.
-    pub(crate) fn push_tab_window(&mut self, tab: Tab) -> usize {
+    pub(crate) fn push_tab_entry(&mut self, tab: Tab) -> usize {
         self.tabs.push(tab);
         let idx = self.tabs.len() - 1;
-        self.windows.push(PaneNode::Leaf(idx));
+        self.entries.push(PaneNode::Leaf(idx));
         idx
     }
 
@@ -816,7 +816,7 @@ impl App {
         self.window.request_redraw();
     }
 
-    /// Bring a closed read tab back as tab `id`, in a window of its own: at once, with
+    /// Bring a closed read tab back as tab `id`, in an entry of its own: at once, with
     /// a placeholder page, so it can be put back where it was before its page arrives
     /// ([`UserEvent::ReadReopened`] fills it in).
     pub(crate) fn reopen_read(&mut self, url: &str, id: crate::layout::TabId) {
@@ -1088,9 +1088,9 @@ impl App {
             .ai_prev_active
             .filter(|&i| self.tabs.get(i).is_some_and(|t| t.ai().is_none()));
         self.ai_prev_active = None;
-        // Fall back to the first tab-strip window's first pane if we've no remembered
+        // Fall back to the first tab-strip entry's first pane if we've no remembered
         // spot; the welcome screen (`None`) if only the hidden AI tab remains.
-        match prev.or_else(|| self.windows.first().map(|tree| tree.first_leaf())) {
+        match prev.or_else(|| self.entries.first().map(|tree| tree.first_leaf())) {
             Some(idx) => self.show_tab(idx),
             None => {
                 self.active = None;
@@ -1099,32 +1099,32 @@ impl App {
         }
     }
 
-    /// Remove tab `i` from `tabs` and repair every tab-strip window: prune its leaf,
-    /// shift higher leaf indices down, and drop any window left empty. Returns the tab
+    /// Remove tab `i` from `tabs` and repair every tab-strip entry: prune its leaf,
+    /// shift higher leaf indices down, and drop any entry left empty. Returns the tab
     /// index that should take focus afterwards — the most recently focused pane left in
-    /// the active window (or in the window that slid into its place, if that window was
+    /// the active entry (or in the entry that slid into its place, if that entry was
     /// emptied) — or `None` when no tabs remain.
     pub(crate) fn drop_tab(&mut self, i: usize) -> Option<usize> {
-        // Which window held the tab being removed (it's the only one that can empty,
-        // since every tab is a leaf of exactly one window).
-        let aw = self.active_window();
+        // Which entry held the tab being removed (it's the only one that can empty,
+        // since every tab is a leaf of exactly one entry).
+        let aw = self.active_entry();
         self.tabs.remove(i);
         self.pane_focus.remove(i);
-        let mut kept = Vec::with_capacity(self.windows.len());
-        for tree in std::mem::take(&mut self.windows) {
+        let mut kept = Vec::with_capacity(self.entries.len());
+        for tree in std::mem::take(&mut self.entries) {
             if let Some(mut t) = tree.prune(i) {
                 t.shift_after_remove(i);
                 kept.push(t);
             }
         }
-        self.windows = kept;
-        if self.tabs.is_empty() || self.windows.is_empty() {
+        self.entries = kept;
+        if self.tabs.is_empty() || self.entries.is_empty() {
             return None;
         }
-        // Land on the active window (still at index `aw` if it survived; otherwise the
-        // window that slid into that slot), clamped into range.
-        let w = aw.unwrap_or(0).min(self.windows.len() - 1);
-        Some(self.pane_focus.target(&self.windows[w]))
+        // Land on the active entry (still at index `aw` if it survived; otherwise the
+        // entry that slid into that slot), clamped into range.
+        let w = aw.unwrap_or(0).min(self.entries.len() - 1);
+        Some(self.pane_focus.target(&self.entries[w]))
     }
 
     /// [`drop_tab`](Self::drop_tab) for a tab that closes on its own (its shell exited,
@@ -1146,13 +1146,13 @@ impl App {
         was_active
     }
 
-    /// The tab-strip entries (one per tmux-style window), each as `(rep, panes)`: the
-    /// tab to LABEL the entry by — the focused pane for the active window, else the
-    /// window's top-left pane — and how many panes it tiles (>1 = a split). The `:ai`
-    /// singleton has no window, so it's naturally excluded. Order matches `windows`.
-    pub(crate) fn window_strip(&self) -> Vec<(usize, usize)> {
-        let aw = self.active_window();
-        self.windows
+    /// The tab-strip entries (one per entry), each as `(rep, panes)`: the
+    /// tab to LABEL the entry by — the focused pane for the active entry, else the
+    /// entry's top-left pane — and how many panes it tiles (>1 = a split). The `:ai`
+    /// singleton has no entry, so it's naturally excluded. Order matches `entries`.
+    pub(crate) fn entry_strip(&self) -> Vec<(usize, usize)> {
+        let aw = self.active_entry();
+        self.entries
             .iter()
             .enumerate()
             .map(|(wi, tree)| {
@@ -1171,29 +1171,29 @@ impl App {
     }
 
     pub(crate) fn switch_tab(&mut self, delta: i32) {
-        let n = self.windows.len() as i32;
+        let n = self.entries.len() as i32;
         if n == 0 {
             return;
         }
-        // Step between tab-strip windows; if the AI overlay is up (no active window),
+        // Step between tab-strip entries; if the AI overlay is up (no active entry),
         // start from the first so n/p steps onto real content.
-        let cur = self.active_window().unwrap_or(0) as i32;
+        let cur = self.active_entry().unwrap_or(0) as i32;
         let next = (cur + delta).rem_euclid(n) as usize;
-        let target = self.pane_focus.target(&self.windows[next]);
+        let target = self.pane_focus.target(&self.entries[next]);
         self.show_tab(target);
     }
 
-    /// Jump directly to a zero-based tab-strip window (bound to keys 1..9) — the AI
-    /// singleton has no window, so the digits match the visible strip.
+    /// Jump directly to a zero-based tab-strip entry (bound to keys 1..9) — the AI
+    /// singleton has no entry, so the digits match the visible strip.
     pub(crate) fn jump_to(&mut self, index: usize) {
-        if let Some(tree) = self.windows.get(index) {
+        if let Some(tree) = self.entries.get(index) {
             let target = self.pane_focus.target(tree);
             self.show_tab(target);
         }
     }
 
-    /// Show tab `target` as the active one. Its window (the one holding it) becomes the
-    /// active window, so the whole strip switches to that entry's pane layout. A
+    /// Show tab `target` as the active one. Its entry (the one holding it) becomes the
+    /// active entry, so the whole strip switches to that entry's pane layout. A
     /// windowless target (the `:ai` singleton) simply overlays the band.
     pub(crate) fn show_tab(&mut self, target: usize) {
         self.active = Some(target);
@@ -1207,7 +1207,7 @@ impl App {
         self.window.set_focus();
     }
 
-    /// Map an x pixel on the tab bar to a zero-based tab-strip window position (what
+    /// Map an x pixel on the tab bar to a zero-based tab-strip entry position (what
     /// [`jump_to`](App::jump_to) takes), for click-to-switch. Uses the same
     /// [`tab_cells`](crate::chrome::tab_cells) layout `draw_tab_bar` paints, so the
     /// click zones always agree with the pixels.
@@ -1307,14 +1307,14 @@ impl App {
     /// single `U` brings the whole tab back. Focus stays where it was, unless it was
     /// in the closed tab: then it moves to the tab that takes its place.
     pub(crate) fn close_strip_entry(&mut self, pos: usize) {
-        if pos >= self.windows.len() {
+        if pos >= self.entries.len() {
             return;
         }
         if self.active_is_glance() {
             self.close_glance();
         }
         let mut leaves = Vec::new();
-        self.windows[pos].leaves(&mut leaves);
+        self.entries[pos].leaves(&mut leaves);
         let before = self.layout_now();
         let focused = self.active.filter(|a| !leaves.contains(a));
         let focused_id = focused.and_then(|a| self.tabs.get(a)).map(|t| t.id);
@@ -1338,10 +1338,10 @@ impl App {
         }
         self.active = match focused_id {
             Some(id) => self.tabs.iter().position(|t| t.id == id),
-            None if self.windows.is_empty() => None,
+            None if self.entries.is_empty() => None,
             None => {
-                let w = pos.min(self.windows.len() - 1);
-                Some(self.pane_focus.target(&self.windows[w]))
+                let w = pos.min(self.entries.len() - 1);
+                Some(self.pane_focus.target(&self.entries[w]))
             }
         };
         if had_focus {
@@ -1416,7 +1416,7 @@ impl App {
         }
     }
 
-    /// Map a y pixel in the vertical tab sidebar to a zero-based tab-strip window
+    /// Map a y pixel in the vertical tab sidebar to a zero-based tab-strip entry
     /// position, laid out by the same [`side_rows`](crate::chrome::side_rows) that
     /// paints it.
     pub(crate) fn sidebar_tab_at(&self, py: f64) -> Option<usize> {
@@ -1434,19 +1434,19 @@ impl App {
         .position(|r| py >= r.y && py < r.y + r.h)
     }
 
-    /// Move the active window one slot left (-1) or right (+1) in the tab strip.
-    /// Reordering the `windows` vec leaves every tab index (and each window's pane
+    /// Move the active entry one slot left (-1) or right (+1) in the tab strip.
+    /// Reordering the `entries` vec leaves every tab index (and each entry's pane
     /// tree) untouched, so nothing about the layout changes — just the strip order.
     pub(crate) fn move_tab(&mut self, delta: i32) {
-        let Some(cur) = self.active_window() else {
+        let Some(cur) = self.active_entry() else {
             return;
         };
         let target = cur as i32 + delta;
-        if target < 0 || target as usize >= self.windows.len() {
+        if target < 0 || target as usize >= self.entries.len() {
             return;
         }
         let before = self.layout_now();
-        self.windows.swap(cur, target as usize);
+        self.entries.swap(cur, target as usize);
         self.refresh_visibility();
         self.record_layout(
             crate::layout::ChangeKind::Reorder,
@@ -1491,9 +1491,9 @@ impl App {
             }
         }
         if let Some(to) = target {
-            if pos < self.windows.len() && to < self.windows.len() {
-                let moved = self.windows.remove(pos);
-                self.windows.insert(to, moved);
+            if pos < self.entries.len() && to < self.entries.len() {
+                let moved = self.entries.remove(pos);
+                self.entries.insert(to, moved);
                 self.refresh_visibility();
                 self.window.request_redraw();
             }
@@ -1516,7 +1516,7 @@ impl App {
     pub(crate) fn refresh_visibility(&mut self) {
         // Every pane focus/layout change comes through here, including clicks,
         // keyboard pane movement, new splits and session restoration.
-        if let Some(active) = self.active.filter(|_| self.active_window().is_some()) {
+        if let Some(active) = self.active.filter(|_| self.active_entry().is_some()) {
             self.pane_focus.remember(active);
         }
         // Restored tabs build their page the first time they're on screen.
@@ -1890,12 +1890,12 @@ impl App {
         self.window.request_redraw();
     }
 
-    /// Reload every web page in the active window (all panes of a split), e.g. so an
+    /// Reload every web page in the active entry (all panes of a split), e.g. so an
     /// extension switched on or off takes hold.
     pub(crate) fn reload_visible_web_panes(&mut self) {
         let mut visible = Vec::new();
-        if let Some(w) = self.active_window() {
-            self.windows[w].leaves(&mut visible);
+        if let Some(w) = self.active_entry() {
+            self.entries[w].leaves(&mut visible);
         } else if let Some(a) = self.active {
             visible.push(a);
         }

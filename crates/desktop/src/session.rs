@@ -56,7 +56,7 @@ pub struct Session {
     #[serde(default)]
     pub history_at: Vec<u64>,
     /// The pane/split layout: one encoded string per tab-strip window (see
-    /// `panes::encode_window`), with leaf numbers indexing into `tabs`. Empty for sessions
+    /// `panes::encode_entry`), with leaf numbers indexing into `tabs`. Empty for sessions
     /// without splits or written by older builds — then each tab restores standalone. Must
     /// stay before the `window`/`tabs` tables (TOML: values precede tables).
     #[serde(default)]

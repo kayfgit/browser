@@ -46,7 +46,7 @@ pub(crate) fn should_mute(muted: impl IntoIterator<Item = bool>) -> bool {
 impl App {
     /// The web tabs (indices into `tabs`) in tab-strip entry `pos`.
     fn web_tabs_in(&self, pos: usize) -> Vec<usize> {
-        let Some(tree) = self.windows.get(pos) else {
+        let Some(tree) = self.entries.get(pos) else {
             return Vec::new();
         };
         let mut leaves = Vec::new();
@@ -82,11 +82,11 @@ impl App {
     /// `:mutetab [N]`: mute tab-strip entry N (1-based, as numbered in the strip), or
     /// the current tab, or unmute it if it's already muted.
     pub(crate) fn toggle_tab_mute(&mut self, pos: Option<usize>) {
-        let Some(pos) = pos.or_else(|| self.active_window()) else {
+        let Some(pos) = pos.or_else(|| self.active_entry()) else {
             self.set_error("no tab to mute");
             return;
         };
-        if pos >= self.windows.len() {
+        if pos >= self.entries.len() {
             self.set_error(format!("there's no tab {}", pos + 1));
             return;
         }
