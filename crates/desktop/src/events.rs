@@ -611,6 +611,14 @@ fn on_user_event(app: &mut App, event: UserEvent, control_flow: &mut ControlFlow
             }
         }
         // A click on a page control left focus in the page so its menu stays open.
+        // With `modes.page_keeps_keys` off it's treated like a click on the bare page.
+        UserEvent::PageHold if !app.config.setting("modes.page_keeps_keys") => {
+            if app.mode == ModeKind::Normal {
+                app.page_focus_yielded = false;
+                app.page_gesture_at = None;
+                app.reclaim_shell_focus();
+            }
+        }
         UserEvent::PageHold => {
             if app.mode == ModeKind::Normal && app.active_webview().is_some() {
                 app.page_focus_yielded = true;
@@ -619,6 +627,14 @@ fn on_user_event(app: &mut App, event: UserEvent, control_flow: &mut ControlFlow
         }
         // A click landed in a text field: enter Insert so typing goes to the page
         // (and clicking away later drops back to Normal on its own).
+        // With `modes.auto_insert` off the browser keeps the keyboard: `i` enters Insert.
+        UserEvent::PageEdit if !app.config.setting("modes.auto_insert") => {
+            if app.mode == ModeKind::Normal {
+                app.page_focus_yielded = false;
+                app.page_gesture_at = None;
+                app.reclaim_shell_focus();
+            }
+        }
         UserEvent::PageEdit => {
             if app.mode == ModeKind::Normal {
                 app.page_focus_yielded = false;
@@ -772,7 +788,14 @@ fn on_user_event(app: &mut App, event: UserEvent, control_flow: &mut ControlFlow
         UserEvent::PopupPane => app.adopt_popups(),
         // Only meaningful from its pop-up's view, which `route_engine_event` handles.
         UserEvent::PopupClosed => {}
-        UserEvent::DroppedLink(url) => app.open_tab(&url, app.nojs, true),
+        UserEvent::DroppedLink(url) if app.config.setting("tabs.drop_links") => {
+            app.open_tab(&url, app.nojs, true)
+        }
+        UserEvent::DroppedLink(_) => {}
+        UserEvent::InsertBlur if app.config.setting("modes.leave_insert_on_blur") => {
+            app.exit_to_normal()
+        }
+        UserEvent::InsertBlur => {}
         UserEvent::GlanceOpen(url) => {
             // From a `q` hint, the page already cleared its badges.
             if app.mode == ModeKind::Hint {

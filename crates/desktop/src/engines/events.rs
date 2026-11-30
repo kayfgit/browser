@@ -30,7 +30,9 @@ impl PageEventProxy {
 pub(crate) fn decode_page_message(body: &str) -> Option<UserEvent> {
     Some(match body {
         // Insert (light field typing): Esc / focus left the field → back to Normal.
-        "leave-passthrough" | "insert-escape" | "insert-blur" => UserEvent::ExitToNormal,
+        "leave-passthrough" | "insert-escape" => UserEvent::ExitToNormal,
+        // Focus left the field; whether that leaves Insert is `modes.leave_insert_on_blur`.
+        "insert-blur" => UserEvent::InsertBlur,
         "page-ready" => UserEvent::FocusShell,
         // SPA URL changes (pushState/popstate/hashchange) — no document load fires, so
         // this is the only signal the shell gets. 'url-changed' records a back/forward
@@ -123,6 +125,7 @@ fn active_ui_event(event: UserEvent, source: usize, active: Option<usize>) -> Op
     }
     match event {
         event @ (UserEvent::ExitToNormal
+        | UserEvent::InsertBlur
         | UserEvent::InsertEscape
         | UserEvent::FocusShell
         | UserEvent::GrabFocus
@@ -194,9 +197,10 @@ impl App {
                 // shell's live ad-blocking and glance-on-click state.
                 if let Some(view) = self.tabs[index].webview() {
                     let _ = view.evaluate_script(&format!(
-                        "window.__setAdblock&&window.__setAdblock({});window.__glanceClicks={};",
+                        "window.__setAdblock&&window.__setAdblock({});window.__glanceClicks={};{}",
                         self.adblock.on(),
-                        self.config.glance_clicks
+                        self.config.glance_clicks,
+                        self.page_settings_js()
                     ));
                 }
                 None
@@ -303,6 +307,19 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn leaving_a_field_is_its_own_event_so_a_setting_can_keep_insert() {
+        assert!(matches!(
+            decode_page_message("insert-blur"),
+            Some(UserEvent::InsertBlur)
+        ));
+        assert!(matches!(
+            decode_page_message("insert-escape"),
+            Some(UserEvent::ExitToNormal)
+        ));
+        assert!(active_ui_event(UserEvent::InsertBlur, 1, Some(0)).is_none());
+    }
+
     #[test]
     fn background_pages_cannot_change_focus_modes_clipboard_or_fullscreen() {
         for event in [

@@ -958,6 +958,13 @@ impl App {
     /// loading off loads the remaining tabs, the strip repaints without the speaker or
     /// the hover state, terminals pick up their switches, read tabs re-wrap.
     pub(crate) fn apply_live_settings(&mut self) {
+        self.apply_global_settings();
+        let js = self.page_settings_js();
+        for tab in &self.tabs {
+            if let Some(view) = tab.webview() {
+                let _ = view.evaluate_script(&js);
+            }
+        }
         if self.frames[self.focused].tab_hover.is_some() {
             self.update_tab_hover(Some(self.frames[self.focused].cursor_pos));
         }
@@ -975,6 +982,30 @@ impl App {
             }
         }
         self.window.request_redraw();
+    }
+
+    /// The settings the page scripts read, as a script that hands them to a document
+    /// (`window.__settings`). Sent to each new document with its ad-blocking state, and
+    /// to every page when a setting changes. A page script treats a missing flag as on.
+    pub(crate) fn page_settings_js(&self) -> String {
+        let flags = [
+            ("glance", "glance.enabled"),
+            ("ownMenu", "page.context_menu"),
+            ("escToPage", "modes.esc_reaches_page"),
+            ("dropLinks", "tabs.drop_links"),
+        ]
+        .iter()
+        .map(|(name, key)| format!("{name}:{}", self.config.setting(key)))
+        .collect::<Vec<_>>()
+        .join(",");
+        format!("window.__settings={{{flags}}};")
+    }
+
+    /// Hand the settings that code outside [`App`] reads (the keyboard hook, the
+    /// drop target) to it: at launch and whenever a setting changes.
+    pub(crate) fn apply_global_settings(&self) {
+        crate::shellkeys::set_esc_reaches_page(self.config.setting("modes.esc_reaches_page"));
+        crate::droplink::set_enabled(self.config.setting("tabs.drop_links"));
     }
 
     /// Reset ALL customization to defaults and persist the empty config — the safety

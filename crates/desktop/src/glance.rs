@@ -61,6 +61,10 @@ impl App {
     /// With no page to float over (the welcome screen, the `:ai` tab) it opens as a
     /// new tab instead.
     pub(crate) fn open_glance(&mut self, target: &str) {
+        if !self.config.setting("glance.enabled") {
+            self.set_status("glance is switched off — :set glance.enabled on");
+            return;
+        }
         if self.frozen {
             self.set_status("browser is frozen — :unfreeze first");
             return;

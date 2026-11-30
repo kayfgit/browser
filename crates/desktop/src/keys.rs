@@ -414,6 +414,9 @@ impl App {
                 "f" if !self.active_is_term() => self.enter_hint(HintAct::Follow),
                 "s" => self.enter_hint(HintAct::Scroll),
                 // `q` hints open the picked link in a glance over this page.
+                "q" if !self.active_is_term() && !self.config.setting("glance.enabled") => {
+                    self.set_status("glance is switched off — :set glance.enabled on")
+                }
                 "q" if !self.active_is_term() => self.enter_hint(HintAct::Glance),
                 // `z` hints hide the picked part of the page; `Z` brings back the last.
                 "z" if !self.active_is_term() => self.enter_hint(HintAct::Zap),

@@ -8,6 +8,8 @@
 //! read panes — this module's OLE drop target on the main window takes the drop. It
 //! replaces tao's, which accepts only files (nothing here uses dropped files).
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use tao::event_loop::EventLoopProxy;
 use windows::core::{implement, w, Ref};
 use windows::Win32::Foundation::{HWND, POINTL};
@@ -87,8 +89,18 @@ fn read_text(data: &IDataObject, format: u16) -> Option<String> {
     }
 }
 
-/// Answer a drag: accept it (as a link) only if it carries one.
+/// `tabs.drop_links`: whether links dropped on the window open in a new tab. Off, the
+/// window refuses the drag, so the pointer shows it can't be dropped there.
+static ENABLED: AtomicBool = AtomicBool::new(true);
+
+/// Set `tabs.drop_links` for the drop target (at launch and when it changes).
+pub(crate) fn set_enabled(on: bool) {
+    ENABLED.store(on, Ordering::Relaxed);
+}
+
+/// Answer a drag: accept it (as a link) only if it carries one and dropping links is on.
 fn answer(effect: *mut DROPEFFECT, link: bool) {
+    let link = link && ENABLED.load(Ordering::Relaxed);
     if !effect.is_null() {
         unsafe {
             *effect = if link {
@@ -138,7 +150,7 @@ impl IDropTarget_Impl for DropTarget_Impl {
     ) -> windows::core::Result<()> {
         let link = data.as_ref().and_then(DropTarget::link);
         answer(effect, link.is_some());
-        if let Some(url) = link {
+        if let Some(url) = link.filter(|_| ENABLED.load(Ordering::Relaxed)) {
             let _ = self.proxy.send_event(UserEvent::DroppedLink(url));
         }
         Ok(())

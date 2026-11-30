@@ -1215,21 +1215,26 @@ impl App {
     /// omitted — see [`entry_strip`](App::entry_strip).
     pub(crate) fn tab_labels(&self) -> Vec<TabEntry> {
         let aw = self.active_entry();
+        let tints = self.config.setting("tabs.type_tints");
+        let favicons = self.config.setting("tabs.favicons");
+        let sweep = self.config.setting("tabs.load_animation");
         self.entry_strip()
             .into_iter()
             .enumerate()
             .filter_map(|(wi, (rep, panes))| {
                 let t = self.tabs.get(rep)?;
                 let active = Some(wi) == aw;
-                let color = if t.term().is_some() {
+                // Private tabs keep their colour even with `tabs.type_tints` off: it's
+                // how you tell at a glance that a tab isn't being remembered.
+                let color = if tints && t.term().is_some() {
                     draw::TERM
-                } else if t.vim().is_some() {
+                } else if tints && t.vim().is_some() {
                     draw::ERR
                 } else if t.private {
                     draw::PRIVATE
-                } else if t.read {
+                } else if tints && t.read {
                     draw::READ
-                } else if t.research {
+                } else if tints && t.research {
                     draw::RESEARCH
                 } else if active {
                     self.theme.accent
@@ -1275,16 +1280,21 @@ impl App {
                     label.push_str(&format!(" ¦{panes}"));
                 }
                 let page = t.page_state();
+                let web =
+                    page.is_some() || matches!(t.content, crate::tabs::TabContent::Unloaded { .. });
                 Some(TabEntry {
                     label,
                     active,
                     color,
-                    loading: page.and_then(|p| p.loading_for()),
-                    icon: page.and_then(|p| p.icon.lock().ok().and_then(|g| g.clone())),
+                    loading: page.and_then(|p| p.loading_for()).filter(|_| sweep),
+                    icon: page
+                        .and_then(|p| p.icon.lock().ok().and_then(|g| g.clone()))
+                        .filter(|_| favicons),
                     // An unloaded restored tab is a web tab too: reserving its icon
                     // slot now keeps the label still when the page loads.
-                    web: page.is_some()
-                        || matches!(t.content, crate::tabs::TabContent::Unloaded { .. }),
+                    web,
+                    // With `tabs.favicons` off no slot is reserved at all.
+                    icon_slot: web && favicons,
                     sound: self.strip_sound(wi),
                     show_speaker: self.config.setting("tabs.speaker"),
                     hovered: self.frames[self.focused].tab_hover == Some(wi),
@@ -1296,9 +1306,11 @@ impl App {
     /// Whether any tab is mid-load — the shell keeps waking to animate the strip's
     /// progress sweep while this holds, and goes back to idle when it doesn't.
     pub(crate) fn any_tab_loading(&self) -> bool {
-        self.tabs
-            .iter()
-            .any(|t| t.page_state().is_some_and(|p| p.loading_for().is_some()))
+        self.config.setting("tabs.load_animation")
+            && self
+                .tabs
+                .iter()
+                .any(|t| t.page_state().is_some_and(|p| p.loading_for().is_some()))
     }
 
     /// Whether the active tab is a read-mode tab.
@@ -1739,7 +1751,10 @@ pub(crate) struct TabEntry {
     /// Whether this is a web tab. Web cells RESERVE the favicon slot even before the
     /// icon arrives, so the label doesn't jump sideways when it lands; native tabs
     /// (terminals, read, `:ai`) never get one and start their label at the cell edge.
+    /// Web tabs also get the hover mute button.
     pub(crate) web: bool,
+    /// Whether the cell reserves the favicon slot: a web tab, with `tabs.favicons` on.
+    pub(crate) icon_slot: bool,
     /// The speaker at the end of the entry: playing, muted or none.
     pub(crate) sound: crate::audio::Sound,
     /// Whether to paint that speaker (`tabs.speaker`). The hover mute button shows
@@ -1819,7 +1834,7 @@ pub(crate) fn tab_cells(p: &Painter, w: usize, entries: &[TabEntry]) -> Vec<TabC
         };
         let (open, close) = if e.active { ("[", "]") } else { (" ", " ") };
         let prefix = format!("{open}{}:", i + 1);
-        let slot = if e.web { ic + 3 } else { 0 };
+        let slot = if e.icon_slot { ic + 3 } else { 0 };
         let speaker = e.show_speaker && e.sound != crate::audio::Sound::Silent && !e.hovered;
         let sound_slot = if speaker { ic + 4 } else { 0 };
         let frame = format!("{prefix}{close}");
@@ -1850,7 +1865,7 @@ pub(crate) fn tab_cells(p: &Painter, w: usize, entries: &[TabEntry]) -> Vec<TabC
         out.push(TabCell {
             label: format!("{}{close}", fit_px(p, &e.label, label_px)),
             label_x: x + prefix_w + slot,
-            icon_x: e.web.then_some(x + prefix_w),
+            icon_x: e.icon_slot.then_some(x + prefix_w),
             sound_x: speaker.then(|| (x + cell).saturating_sub(6 + ic)),
             mute_x: close_x
                 .filter(|_| mutable)
@@ -1878,6 +1893,7 @@ mod tab_cell_tests {
                 loading: None,
                 icon: None,
                 web: true,
+                icon_slot: true,
                 sound: crate::audio::Sound::Silent,
                 show_speaker: true,
                 hovered: false,
@@ -2061,6 +2077,7 @@ mod tab_cell_tests {
         let p = Painter::new(15.0).unwrap();
         let mut mixed = entries(2);
         mixed[1].web = false; // a terminal / read tab
+        mixed[1].icon_slot = false;
         let cells = tab_cells(&p, 1200, &mixed);
         assert!(cells[0].icon_x.is_some());
         assert!(cells[1].icon_x.is_none());
@@ -2068,6 +2085,19 @@ mod tab_cell_tests {
         assert_eq!(cells[1].label_x, cells[1].x + p.measure(&cells[1].prefix));
         // The web tab's label is pushed right by the slot, and its icon sits in it.
         assert!(cells[0].label_x > cells[0].icon_x.unwrap());
+    }
+
+    #[test]
+    fn favicons_off_frees_the_slot_but_keeps_the_mute_button() {
+        let p = Painter::new(15.0).unwrap();
+        let mut es = entries(1);
+        es[0].icon_slot = false; // tabs.favicons off
+        es[0].hovered = true;
+        es[0].sound = crate::audio::Sound::Playing;
+        let cells = tab_cells(&p, 1200, &es);
+        assert!(cells[0].icon_x.is_none());
+        assert_eq!(cells[0].label_x, cells[0].x + p.measure(&cells[0].prefix));
+        assert!(cells[0].mute_x.is_some(), "a web tab can still be muted");
     }
 }
 
@@ -2247,7 +2277,7 @@ pub(crate) fn side_rows(
         if y + row_h > bottom {
             break;
         }
-        let slot = if e.web { ic + 4 } else { 0 };
+        let slot = if e.icon_slot { ic + 4 } else { 0 };
         let label_x = 8 + num_w + slot;
         // A hovered row shows its buttons at the right end, in place of the speaker.
         let speaker = e.show_speaker && e.sound != crate::audio::Sound::Silent && !e.hovered;
@@ -2270,7 +2300,7 @@ pub(crate) fn side_rows(
             y,
             h: row_h,
             label_x,
-            icon_x: e.web.then_some(8 + num_w),
+            icon_x: e.icon_slot.then_some(8 + num_w),
             sound_x: speaker.then(|| sw.saturating_sub(8 + ic)),
             mute_x: close_x
                 .filter(|_| mutable)

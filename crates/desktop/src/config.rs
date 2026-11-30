@@ -116,6 +116,63 @@ pub(crate) struct Config {
     /// What the diagnostic log records beyond the basics (the `[log]` table).
     #[serde(default)]
     pub(crate) log: LogConfig,
+    /// The window and its bars (the `[ui]` table).
+    #[serde(default)]
+    pub(crate) ui: UiConfig,
+    /// Glance (the `[glance]` table; `glance_clicks` above predates it).
+    #[serde(default)]
+    pub(crate) glance: GlanceConfig,
+    /// How the modes hand the keyboard between the browser and pages (`[modes]`).
+    #[serde(default)]
+    pub(crate) modes: ModesConfig,
+    /// What the browser does on web pages for you (the `[page]` table).
+    #[serde(default)]
+    pub(crate) page: PageConfig,
+}
+
+/// The `[ui]` table: the window and its bars.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(crate) struct UiConfig {
+    /// A page going fullscreen (a video's fullscreen button) fullscreens the window.
+    #[serde(default)]
+    pub(crate) page_fullscreen: Option<bool>,
+    /// …and hides the tab strip and command bar while it lasts.
+    #[serde(default)]
+    pub(crate) page_fullscreen_hides_bars: Option<bool>,
+}
+
+/// The `[glance]` table.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(crate) struct GlanceConfig {
+    /// Glance can open at all: `q` hints, the right-click entry, `:glance <url>`.
+    #[serde(default)]
+    pub(crate) enabled: Option<bool>,
+}
+
+/// The `[modes]` table: how keys move between the browser and the page.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(crate) struct ModesConfig {
+    /// Clicking or hinting a text field enters Insert.
+    #[serde(default)]
+    pub(crate) auto_insert: Option<bool>,
+    /// Clicking a page's button or menu lets the page keep the arrows, Enter, Space
+    /// and Tab, so its menu works.
+    #[serde(default)]
+    pub(crate) page_keeps_keys: Option<bool>,
+    /// Clicking away from a field (or the page moving focus off it) leaves Insert.
+    #[serde(default)]
+    pub(crate) leave_insert_on_blur: Option<bool>,
+    /// The Esc that leaves Insert reaches the page too (closing its popups).
+    #[serde(default)]
+    pub(crate) esc_reaches_page: Option<bool>,
+}
+
+/// The `[page]` table: things the browser does on web pages.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(crate) struct PageConfig {
+    /// The browser's own right-click menu replaces the engine's.
+    #[serde(default)]
+    pub(crate) context_menu: Option<bool>,
 }
 
 /// The `[log]` table: optional parts of the diagnostic log (`journal`).
@@ -192,6 +249,18 @@ pub(crate) struct TabsConfig {
     /// Pages are told they're hidden while the browser is minimized.
     #[serde(default)]
     pub(crate) hide_when_minimized: Option<bool>,
+    /// Web tabs show their site's icon.
+    #[serde(default)]
+    pub(crate) favicons: Option<bool>,
+    /// Tabs are coloured by type: terminals orange, read green, research cyan.
+    #[serde(default)]
+    pub(crate) type_tints: Option<bool>,
+    /// A sweep runs along a tab while its page loads.
+    #[serde(default)]
+    pub(crate) load_animation: Option<bool>,
+    /// A link dragged into the browser opens in a new tab.
+    #[serde(default)]
+    pub(crate) drop_links: Option<bool>,
 }
 
 /// One on/off setting: its `key` (`table.field`, as written in `config.toml`), its
@@ -285,6 +354,30 @@ settings! {
             "tabs you haven't looked at for 2 hours are unloaded and reload when you go back to them; never private tabs or tabs playing sound ([tabs] unload_after = minutes)";
         "tabs.hide_when_minimized" (tabs.hide_when_minimized) false,
             "while the browser is minimized, pages are told they're hidden (like Chrome), so they slow their timers and animations and stop drawing; some sites refresh when you come back";
+        "tabs.favicons" (tabs.favicons) true,
+            "web tabs show their site's icon (from the engine's own cache, never a favicon service)";
+        "tabs.type_tints" (tabs.type_tints) true,
+            "tabs are coloured by type: terminals orange, read tabs green, research tabs cyan, pagers red (private tabs keep their colour either way)";
+        "tabs.load_animation" (tabs.load_animation) true,
+            "a sweep runs along a tab while its page loads";
+        "tabs.drop_links" (tabs.drop_links) true,
+            "a link dragged into the browser (from another app or a page) opens in a new tab; pages that take dropped links themselves still get them";
+        "ui.page_fullscreen" (ui.page_fullscreen) true,
+            "a page going fullscreen (a video's fullscreen button) makes the window fullscreen; off: the page fills its pane and the window stays as it is";
+        "ui.page_fullscreen_hides_bars" (ui.page_fullscreen_hides_bars) true,
+            "while a page has made the window fullscreen, the tab strip and command bar hide";
+        "glance.enabled" (glance.enabled) true,
+            "glance can open links in a card over the page: q hints, the right-click entry and :glance <url> (see also :glance clicks)";
+        "modes.auto_insert" (modes.auto_insert) true,
+            "clicking or hinting a text field enters Insert so you can type; off: the browser keeps the keyboard until you press i";
+        "modes.page_keeps_keys" (modes.page_keeps_keys) true,
+            "clicking a page's button or menu lets the page keep the arrows, Enter, Space and Tab so its menu works; off: the browser takes the keyboard straight back";
+        "modes.leave_insert_on_blur" (modes.leave_insert_on_blur) true,
+            "clicking away from a field leaves Insert; off: only Esc (or navigating) leaves";
+        "modes.esc_reaches_page" (modes.esc_reaches_page) true,
+            "the Esc that leaves Insert reaches the page too, so a search popup tied to the field closes";
+        "page.context_menu" (page.context_menu) true,
+            "right-clicking a page opens the browser's own menu (copy, open in new tab or glance, copy link); off: the engine's own menu";
         "engines.trident" (engines.trident) false,
             "Trident (Internet Explorer 11's engine, for testing old sites) can open pages: :engine trident; also :engine install trident / remove trident";
         "engines.picker_on_launch" (engines.picker_on_launch) true,

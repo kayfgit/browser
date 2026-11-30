@@ -92,6 +92,9 @@ pub(crate) enum UserEvent {
     },
     /// Leave insert/passthrough: move focus from the page back to the shell.
     ExitToNormal,
+    /// Focus left the field being typed in: leaves Insert unless
+    /// `modes.leave_insert_on_blur` is off.
+    InsertBlur,
     /// Esc in Insert, seen by the engine's key hook — which lets the page have it too,
     /// so whatever the page tied to the field (a search popup) closes. Leaving Insert
     /// takes keyboard focus off the page, and done at once that drops the Esc before
@@ -787,7 +790,10 @@ impl App {
     pub(crate) fn chrome_hidden(&self) -> bool {
         match self.mode {
             ModeKind::Normal => {
-                self.hud_hidden || (self.frames[self.focused].fs_from_page && self.is_fullscreen())
+                self.hud_hidden
+                    || (self.frames[self.focused].fs_from_page
+                        && self.is_fullscreen()
+                        && self.config.setting("ui.page_fullscreen_hides_bars"))
             }
             ModeKind::Insert | ModeKind::Hint | ModeKind::Caret => self.hud_hidden,
             _ => false,
@@ -1524,7 +1530,9 @@ impl App {
     pub(crate) fn set_page_fullscreen(&mut self, on: bool) {
         use tao::window::Fullscreen;
         if on {
-            if !self.is_fullscreen() {
+            // `ui.page_fullscreen` off: the page fills its own pane and the window
+            // stays as it is.
+            if !self.is_fullscreen() && self.config.setting("ui.page_fullscreen") {
                 self.window
                     .set_fullscreen(Some(Fullscreen::Borderless(None)));
                 self.frames[self.focused].fs_from_page = true;

@@ -470,6 +470,7 @@ fn main() -> Result<()> {
 
     // Trace where the keyboard goes (the `log.focus` setting).
     app.apply_focus_trace();
+    app.apply_global_settings();
 
     window.request_redraw();
 

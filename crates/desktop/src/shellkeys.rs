@@ -14,7 +14,7 @@
 //! This replaces a low-level keyboard hook (`WH_KEYBOARD_LL`), which Windows stops
 //! calling once WebView2 runs in the process, so it never worked with a page open.
 
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use crate::app::UserEvent;
 
@@ -81,7 +81,16 @@ pub(crate) fn accelerator(
 /// shell still leaves Insert even when the field sits in an iframe the page script
 /// doesn't cover.
 pub(crate) fn page_sees_too(mode: u8, vk: u32, shift: bool) -> bool {
-    mode == MODE_INSERT && vk == VK_ESCAPE && !shift
+    mode == MODE_INSERT && vk == VK_ESCAPE && !shift && ESC_REACHES_PAGE.load(Ordering::Relaxed)
+}
+
+/// `modes.esc_reaches_page`: whether the Esc that leaves Insert also reaches the page.
+/// Kept here because the engine's key hook asks [`page_sees_too`] off the shell's state.
+static ESC_REACHES_PAGE: AtomicBool = AtomicBool::new(true);
+
+/// Set `modes.esc_reaches_page` for the key hook (at launch and when it changes).
+pub(crate) fn set_esc_reaches_page(on: bool) {
+    ESC_REACHES_PAGE.store(on, Ordering::Relaxed);
 }
 
 /// With `BROWSER_KEY_DEBUG` set, append a line to `%TEMP%\browser-keys.log`: every
@@ -248,6 +257,14 @@ mod tests {
         // Esc in Insert also reaches the page (closing its popup); nothing else is shared.
         assert!(page_sees_too(MODE_INSERT, ESC, false));
         assert!(!page_sees_too(MODE_NORMAL_WEB, ESC, false));
+        // `modes.esc_reaches_page` off keeps it from the page; the shell still leaves.
+        set_esc_reaches_page(false);
+        assert!(!page_sees_too(MODE_INSERT, ESC, false));
+        assert!(matches!(
+            accelerator(MODE_INSERT, ESC, false, false, false),
+            Some(UserEvent::InsertEscape)
+        ));
+        set_esc_reaches_page(true);
         assert!(!page_sees_too(MODE_PASSTHROUGH, ESC, true));
         assert!(accelerator(MODE_OTHER, ESC, false, false, false).is_none());
     }
