@@ -424,7 +424,10 @@ mod tests {
         assert_eq!(enc(&Key::ArrowDown, &Key::ArrowDown, NONE, r, f), None);
         // Keys with a code: the press's code, with no event type.
         assert_eq!(enc(&ch("d"), &ch("d"), CTRL, r, f).unwrap(), "\x1b[100;5u");
-        assert_eq!(enc(&Key::Escape, &Key::Escape, NONE, r, f).unwrap(), "\x1b[27u");
+        assert_eq!(
+            enc(&Key::Escape, &Key::Escape, NONE, r, f).unwrap(),
+            "\x1b[27u"
+        );
         // With every key as an escape code, a held text key repeats its code.
         let all = Flags {
             all_as_escapes: true,
