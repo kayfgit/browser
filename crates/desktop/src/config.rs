@@ -107,6 +107,9 @@ pub(crate) struct Config {
     /// How the browser's own downloads behave (the `[network]` table).
     #[serde(default)]
     pub(crate) network: NetworkConfig,
+    /// How the command bar behaves (the `[cmdline]` table).
+    #[serde(default)]
+    pub(crate) cmdline: CmdlineConfig,
     /// What the diagnostic log records beyond the basics (the `[log]` table).
     #[serde(default)]
     pub(crate) log: LogConfig,
@@ -118,6 +121,14 @@ pub(crate) struct LogConfig {
     /// Which app is in front and which window holds the keyboard (`focus_trace`).
     #[serde(default)]
     pub(crate) focus: Option<bool>,
+}
+
+/// The `[cmdline]` table: the command bar.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(crate) struct CmdlineConfig {
+    /// Right arrow at the end of the line fills in the gray suggestion.
+    #[serde(default)]
+    pub(crate) right_fills_suggestion: Option<bool>,
 }
 
 /// The `[network]` table: the browser's own downloads (updates, engine packages).
@@ -233,6 +244,11 @@ pub(crate) const SETTINGS: &[Setting] = &[
         desc: "the diagnostic log records which app is in front and which window holds the keyboard (program names only, never window titles), to track down keys going missing after switching back to the browser",
     },
     Setting {
+        key: "cmdline.right_fills_suggestion",
+        default: true,
+        desc: "Right arrow at the end of the command line fills in the gray suggestion, like PowerShell and nushell (Tab and Ctrl+Right also do)",
+    },
+    Setting {
         key: "term.mouse_reporting",
         default: true,
         desc: "terminal programs that read the mouse (htop, lazygit, vim) get clicks, drags and the wheel; Shift+drag still selects",
@@ -325,6 +341,7 @@ impl Config {
             "engines.picker_on_launch" => self.engines.picker_on_launch,
             "network.parallel_downloads" => self.network.parallel_downloads,
             "log.focus" => self.log.focus,
+            "cmdline.right_fills_suggestion" => self.cmdline.right_fills_suggestion,
             "term.mouse_reporting" => self.term.mouse_reporting,
             "term.text_styles" => self.term.text_styles,
             "term.cursor_shape" => self.term.cursor_shape,
@@ -354,6 +371,7 @@ impl Config {
             "engines.picker_on_launch" => &mut self.engines.picker_on_launch,
             "network.parallel_downloads" => &mut self.network.parallel_downloads,
             "log.focus" => &mut self.log.focus,
+            "cmdline.right_fills_suggestion" => &mut self.cmdline.right_fills_suggestion,
             "term.mouse_reporting" => &mut self.term.mouse_reporting,
             "term.text_styles" => &mut self.term.text_styles,
             "term.cursor_shape" => &mut self.term.cursor_shape,

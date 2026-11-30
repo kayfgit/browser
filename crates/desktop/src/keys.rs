@@ -989,7 +989,20 @@ impl App {
             // Plain arrow with a selection collapses to that edge; otherwise moves a
             // character. Shift extends (or starts) the selection.
             Key::ArrowLeft => self.cmdline.left(shift),
-            Key::ArrowRight => self.cmdline.right(shift),
+            // At the end of the line, Right fills in the gray suggestion (PowerShell /
+            // nushell style); otherwise it moves the caret.
+            Key::ArrowRight => {
+                let suggestion = self.command_suggestion();
+                let enabled = self.config.setting("cmdline.right_fills_suggestion");
+                if right_fills_suggestion(shift, suggestion.as_deref(), enabled) {
+                    if let Some(line) = suggestion {
+                        self.cmdline.set(line);
+                        self.cursor_on = true;
+                    }
+                } else {
+                    self.cmdline.right(shift);
+                }
+            }
             Key::Home => self.cmdline.home(shift),
             Key::End => self.cmdline.end(shift),
             Key::Space => self.cmdline.insert(" "),
@@ -1593,13 +1606,33 @@ pub(crate) fn leave_chord_straggler(
     code == KeyCode::KeyS && since_leave.is_some_and(|d| d < LEAVE_STRAGGLER)
 }
 
+/// Whether a Right arrow in the command bar fills in the gray autocomplete
+/// `suggestion` (which only shows with the caret at the end of the line), the way
+/// PowerShell and nushell do, rather than moving the caret. Shift+Right still selects;
+/// `enabled` is the `cmdline.right_fills_suggestion` setting.
+fn right_fills_suggestion(shift: bool, suggestion: Option<&str>, enabled: bool) -> bool {
+    enabled && !shift && suggestion.is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         click_closes_command_bar, complete_from_history, completion_parts, key_is_loggable,
-        leave_chord_straggler,
+        leave_chord_straggler, right_fills_suggestion,
     };
     use crate::ModeKind;
+
+    #[test]
+    fn right_arrow_fills_in_the_gray_suggestion() {
+        let ghost = Some("version");
+        // Caret at the end with a suggestion showing: Right fills it in.
+        assert!(right_fills_suggestion(false, ghost, true));
+        // Shift+Right selects, no suggestion means just moving, and the setting can
+        // switch it off.
+        assert!(!right_fills_suggestion(true, ghost, true));
+        assert!(!right_fills_suggestion(false, None, true));
+        assert!(!right_fills_suggestion(false, ghost, false));
+    }
 
     #[test]
     fn the_s_of_the_ctrl_s_that_left_passthrough_is_dropped() {

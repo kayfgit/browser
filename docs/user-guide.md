@@ -353,6 +353,7 @@ the `[tabs]` and `[term]` tables of `config.toml` (`:theme` opens it), and `:ai`
 | `engines.trident` | off | Trident (Internet Explorer 11) can open pages (`:engine install trident` / `remove trident` flip it). |
 | `engines.picker_on_launch` | on | The engine picker opens once on the first launch that has it (`:engine pick` opens it any time). |
 | `network.parallel_downloads` | on | Updates and engine downloads are fetched in pieces over 6 connections at once: several times faster where each single connection is slow (GitHub's file servers often are). Off: one connection. |
+| `cmdline.right_fills_suggestion` | on | Right arrow at the end of the command line fills in the gray suggestion, like PowerShell and nushell. Off: Right only moves the caret (Tab and Ctrl+Right still accept). |
 | `log.focus` | on | The diagnostic log notes which app is in front and which window holds the browser's keyboard (program names only, never window titles), to track down keys going missing after switching back to the browser. |
 | `tabs.unload` | on | Tabs off screen for 2 hours (`[tabs] unload_after`) are unloaded, and reload when you go back to them. |
 | `term.mouse_reporting` | on | Terminal programs that use the mouse get clicks, drags and the wheel (`Shift`+drag still selects). |
@@ -376,7 +377,8 @@ the `[tabs]` and `[term]` tables of `config.toml` (`:theme` opens it), and `:ai`
   `Ctrl+C`/`X`/`V`, `Ctrl+W` or `Ctrl+Backspace` delete a word, `Ctrl+U` deletes to the
   start. `Esc` cancels.
 - **Autocomplete**: a dim suggestion completes the command name, or an address from your
-  history; `Tab` or `Ctrl+Right` accepts it. On commands with fixed choices (`:adblock`,
+  history; `Tab`, `Ctrl+Right`, or `Right` with the caret at the end of the line (as in
+  PowerShell and nushell; `cmdline.right_fills_suggestion`) accepts it. On commands with fixed choices (`:adblock`,
   `:clear`, `:theme`, …) `Tab`/`Shift+Tab` cycle them.
 - **Bangs**: a `!key` anywhere in a search jumps to that site's search, DuckDuckGo-style.
   `!yt lofi` searches YouTube, `dragon scimitar !osrs` the RuneScape wiki. A bang with no
