@@ -104,6 +104,17 @@ pub(crate) struct Config {
     /// Which optional engines are switched on (the `[engines]` table).
     #[serde(default)]
     pub(crate) engines: EnginesConfig,
+    /// How the browser's own downloads behave (the `[network]` table).
+    #[serde(default)]
+    pub(crate) network: NetworkConfig,
+}
+
+/// The `[network]` table: the browser's own downloads (updates, engine packages).
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(crate) struct NetworkConfig {
+    /// Downloads are fetched in pieces over several connections at once.
+    #[serde(default)]
+    pub(crate) parallel_downloads: Option<bool>,
 }
 
 /// The `[engines]` table. Servo is installed by downloading it (`:engine install
@@ -201,6 +212,11 @@ pub(crate) const SETTINGS: &[Setting] = &[
         desc: "the engine picker (choose Servo / Trident) opens once on the first launch that has it; :engine pick opens it any time",
     },
     Setting {
+        key: "network.parallel_downloads",
+        default: true,
+        desc: "updates and engine downloads are fetched in pieces over 6 connections at once, several times faster where each single connection is slow (off: one connection)",
+    },
+    Setting {
         key: "term.mouse_reporting",
         default: true,
         desc: "terminal programs that read the mouse (htop, lazygit, vim) get clicks, drags and the wheel; Shift+drag still selects",
@@ -291,6 +307,7 @@ impl Config {
             "tabs.hide_when_minimized" => self.tabs.hide_when_minimized,
             "engines.trident" => self.engines.trident,
             "engines.picker_on_launch" => self.engines.picker_on_launch,
+            "network.parallel_downloads" => self.network.parallel_downloads,
             "term.mouse_reporting" => self.term.mouse_reporting,
             "term.text_styles" => self.term.text_styles,
             "term.cursor_shape" => self.term.cursor_shape,
@@ -318,6 +335,7 @@ impl Config {
             "tabs.hide_when_minimized" => &mut self.tabs.hide_when_minimized,
             "engines.trident" => &mut self.engines.trident,
             "engines.picker_on_launch" => &mut self.engines.picker_on_launch,
+            "network.parallel_downloads" => &mut self.network.parallel_downloads,
             "term.mouse_reporting" => &mut self.term.mouse_reporting,
             "term.text_styles" => &mut self.term.text_styles,
             "term.cursor_shape" => &mut self.term.cursor_shape,

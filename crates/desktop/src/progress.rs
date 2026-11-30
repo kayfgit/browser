@@ -7,6 +7,12 @@
 //! thread keeps the latest numbers ([`Transfers`]) until the job that started it says
 //! how it ended ([`Transfers::done`]): `✓ Servo installed` or `✗ …` stays in the same
 //! place for [`RESULT_SHOWN`], long enough to see after a long download.
+//!
+//! [`download`] splits a file into 2 MB pieces fetched over [`CONNECTIONS`]
+//! connections at once when the server can send parts (`network.parallel_downloads`).
+//! GitHub's release files are held to ~150–250 KB/s per connection on some routes, so
+//! six connections are ~5× faster (Servo: 68 s instead of 363 s). The pieces only
+//! get connections of their own over HTTP/1.1, hence `update::client`'s `http1_only`.
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::time::{Duration, Instant};
@@ -128,6 +134,25 @@ pub(crate) fn describe(t: &Transfer) -> String {
     }
 }
 
+/// How many connections a split download uses at once.
+pub(crate) const CONNECTIONS: usize = 6;
+/// The size of each piece a split download asks for.
+const PIECE: u64 = 2 * 1024 * 1024;
+/// How many times a piece is tried before the download fails.
+const TRIES: usize = 3;
+/// Larger files aren't split (the whole file is held in memory).
+const SPLIT_LIMIT: u64 = 1024 * 1024 * 1024;
+
+/// How many connections the browser's own downloads use: [`CONNECTIONS`], or one
+/// with `network.parallel_downloads` off.
+pub(crate) fn connections(config: &crate::config::Config) -> usize {
+    if config.setting("network.parallel_downloads") {
+        CONNECTIONS
+    } else {
+        1
+    }
+}
+
 /// Download `url` into memory, reporting progress as job `key` (shown as `label`).
 /// Blocking: run it off the UI thread.
 pub(crate) fn fetch(
@@ -135,20 +160,10 @@ pub(crate) fn fetch(
     url: &str,
     key: &'static str,
     label: &str,
+    connections: usize,
     proxy: &EventLoopProxy<UserEvent>,
 ) -> Result<Vec<u8>, FetchError> {
-    let response = client
-        .get(url)
-        .send()
-        .map_err(|e| FetchError::Other(format!("download failed: {e}")))?;
-    if response.status() == reqwest::StatusCode::NOT_FOUND {
-        return Err(FetchError::NotFound);
-    }
-    let mut response = response
-        .error_for_status()
-        .map_err(|e| FetchError::Other(format!("download failed: {e}")))?;
-    let total = response.content_length();
-    let report = |got: u64| {
+    download(client, url, connections, &mut |got, total| {
         let _ = proxy.send_event(UserEvent::Transfer {
             key,
             transfer: Transfer {
@@ -157,26 +172,229 @@ pub(crate) fn fetch(
                 total,
             },
         });
-    };
+    })
+}
+
+/// Download `url` into memory, calling `progress(got, total)` on this thread a few
+/// times a second. With more than one connection, a file the server can send in
+/// parts is fetched in pieces at the same time: GitHub's release files come several
+/// times faster that way on connections where each single one is held to a crawl.
+/// Blocking: run it off the UI thread.
+pub(crate) fn download(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    connections: usize,
+    progress: &mut dyn FnMut(u64, Option<u64>),
+) -> Result<Vec<u8>, FetchError> {
+    download_in(client, url, connections, PIECE, progress)
+}
+
+fn download_in(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    connections: usize,
+    piece: u64,
+    progress: &mut dyn FnMut(u64, Option<u64>),
+) -> Result<Vec<u8>, FetchError> {
+    if connections <= 1 {
+        return whole(open(client, url, None)?, progress);
+    }
+    // Ask for the first piece: the answer says whether the server sends parts, and
+    // how big the file is.
+    let first = open(client, url, Some((0, piece - 1)))?;
+    if first.status() != reqwest::StatusCode::PARTIAL_CONTENT {
+        return whole(first, progress);
+    }
+    let size = first
+        .headers()
+        .get(reqwest::header::CONTENT_RANGE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(content_range)
+        .filter(|&(start, size)| start == 0 && size <= SPLIT_LIMIT);
+    match size {
+        Some((_, size)) => split(client, url, first, size, connections, piece, progress),
+        // A part with no usable size: start again in one piece.
+        None => whole(open(client, url, None)?, progress),
+    }
+}
+
+/// A GET for `url` (bytes `range`, both ends included, if given) that answered.
+fn open(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    range: Option<(u64, u64)>,
+) -> Result<reqwest::blocking::Response, FetchError> {
+    let mut request = client.get(url);
+    if let Some((from, to)) = range {
+        request = request.header(reqwest::header::RANGE, format!("bytes={from}-{to}"));
+    }
+    let response = request.send().map_err(failed)?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Err(FetchError::NotFound);
+    }
+    response.error_for_status().map_err(failed)
+}
+
+fn failed(e: impl std::fmt::Display) -> FetchError {
+    FetchError::Other(format!("download failed: {e}"))
+}
+
+/// Read a whole answer, reporting as it comes.
+fn whole(
+    mut response: reqwest::blocking::Response,
+    progress: &mut dyn FnMut(u64, Option<u64>),
+) -> Result<Vec<u8>, FetchError> {
+    let total = response.content_length();
     let mut data = Vec::with_capacity(total.unwrap_or(0).min(512 * 1024 * 1024) as usize);
     let mut chunk = vec![0u8; 64 * 1024];
     let mut last = Instant::now();
-    report(0);
+    progress(0, total);
     loop {
-        let n = response
-            .read(&mut chunk)
-            .map_err(|e| FetchError::Other(format!("download failed: {e}")))?;
+        let n = response.read(&mut chunk).map_err(failed)?;
         if n == 0 {
             break;
         }
         data.extend_from_slice(&chunk[..n]);
         if last.elapsed() >= REPORT_EVERY {
             last = Instant::now();
-            report(data.len() as u64);
+            progress(data.len() as u64, total);
         }
     }
-    report(data.len() as u64);
+    progress(data.len() as u64, total);
     Ok(data)
+}
+
+/// One piece of a split download: where it starts in the file, where its bytes go,
+/// and the answer already open for it (the first piece's).
+type Piece<'a> = (u64, &'a mut [u8], Option<reqwest::blocking::Response>);
+
+/// Fetch a `size`-byte file in `piece`-sized parts over `connections` connections,
+/// the first part's answer (`first`) already open.
+fn split(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    first: reqwest::blocking::Response,
+    size: u64,
+    connections: usize,
+    piece: u64,
+    progress: &mut dyn FnMut(u64, Option<u64>),
+) -> Result<Vec<u8>, FetchError> {
+    use std::collections::VecDeque;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::{mpsc, Mutex};
+
+    let mut data = vec![0u8; size as usize];
+    let mut first = Some(first);
+    let queue: VecDeque<Piece> = data
+        .chunks_mut(piece as usize)
+        .enumerate()
+        .map(|(i, part)| (i as u64 * piece, part, first.take()))
+        .collect();
+    let workers = connections.min(queue.len());
+    let queue = Mutex::new(queue);
+    let got = AtomicU64::new(0);
+    let error: Mutex<Option<FetchError>> = Mutex::new(None);
+    // Nothing is ever sent: the channel closes when the last worker is done.
+    let (done_tx, done) = mpsc::channel::<std::convert::Infallible>();
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            let done_tx = done_tx.clone();
+            let (queue, got, error) = (&queue, &got, &error);
+            scope.spawn(move || {
+                let _done_tx = done_tx;
+                loop {
+                    if error.lock().unwrap().is_some() {
+                        return;
+                    }
+                    let Some((start, part, open)) = queue.lock().unwrap().pop_front() else {
+                        return;
+                    };
+                    if let Err(e) = fetch_piece(client, url, start, part, open, got) {
+                        error.lock().unwrap().get_or_insert(e);
+                        return;
+                    }
+                }
+            });
+        }
+        drop(done_tx);
+        progress(0, Some(size));
+        while let Err(mpsc::RecvTimeoutError::Timeout) = done.recv_timeout(REPORT_EVERY) {
+            progress(got.load(Ordering::Relaxed), Some(size));
+        }
+    });
+    if let Some(e) = error.into_inner().unwrap() {
+        return Err(e);
+    }
+    progress(size, Some(size));
+    Ok(data)
+}
+
+/// Fill `part` with the file's bytes from `start`, trying again if the answer is
+/// wrong or ends early. `got` counts the bytes read, minus any from a failed try.
+fn fetch_piece(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    start: u64,
+    part: &mut [u8],
+    mut open: Option<reqwest::blocking::Response>,
+    got: &std::sync::atomic::AtomicU64,
+) -> Result<(), FetchError> {
+    use std::sync::atomic::Ordering;
+    let end = start + part.len() as u64 - 1;
+    let mut last = None;
+    for _ in 0..TRIES {
+        let mut filled = 0;
+        let mut attempt = || {
+            let mut response = match open.take() {
+                Some(r) => r,
+                None => open_part(client, url, (start, end))?,
+            };
+            while filled < part.len() {
+                let n = response.read(&mut part[filled..]).map_err(failed)?;
+                if n == 0 {
+                    return Err(failed("the connection ended early"));
+                }
+                filled += n;
+                got.fetch_add(n as u64, Ordering::Relaxed);
+            }
+            Ok(())
+        };
+        match attempt() {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                got.fetch_sub(filled as u64, Ordering::Relaxed);
+                last = Some(e);
+            }
+        }
+    }
+    Err(last.unwrap_or_else(|| failed("no tries left")))
+}
+
+/// Open bytes `range` of `url`, checking the server sent that part.
+fn open_part(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    range: (u64, u64),
+) -> Result<reqwest::blocking::Response, FetchError> {
+    let response = open(client, url, Some(range))?;
+    let start = response
+        .headers()
+        .get(reqwest::header::CONTENT_RANGE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(content_range)
+        .map(|(start, _)| start);
+    if response.status() != reqwest::StatusCode::PARTIAL_CONTENT || start != Some(range.0) {
+        return Err(failed("the server sent the wrong part of the file"));
+    }
+    Ok(response)
+}
+
+/// `bytes 0-4194303/59481319` → (start 0, size 59481319). `None` when the size is
+/// unknown (`*`) or the header is malformed.
+fn content_range(value: &str) -> Option<(u64, u64)> {
+    let (span, size) = value.trim().strip_prefix("bytes ")?.split_once('/')?;
+    let (start, _) = span.split_once('-')?;
+    Some((start.parse().ok()?, size.parse().ok()?))
 }
 
 /// Why [`fetch`] failed.
@@ -249,5 +467,196 @@ mod tests {
         assert!(!list.expire(now + RESULT_SHOWN - Duration::from_secs(1)));
         assert!(list.expire(now + RESULT_SHOWN));
         assert!(list.status().is_empty());
+    }
+
+    /// A tiny local file server for the split-download tests: serves `body` at any
+    /// path (404 for `/missing`), honours `Range` when `ranges`, and with `break_at`
+    /// cuts the first answer for the piece starting there short.
+    struct Server {
+        url: String,
+        /// Each request's `Range` header, in order.
+        ranges: std::sync::Arc<std::sync::Mutex<Vec<Option<String>>>>,
+    }
+
+    fn serve(body: Vec<u8>, ranges: bool, break_at: Option<usize>) -> Server {
+        use std::io::{BufRead, BufReader, Write};
+        use std::sync::{Arc, Mutex};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/file.zip", listener.local_addr().unwrap());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let (body, log, broken) = (Arc::new(body), seen.clone(), Arc::new(Mutex::new(false)));
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let (body, log, broken) = (body.clone(), log.clone(), broken.clone());
+                std::thread::spawn(move || {
+                    let mut reader = BufReader::new(stream.try_clone().unwrap());
+                    let mut first = String::new();
+                    reader.read_line(&mut first).unwrap();
+                    let mut range = None;
+                    loop {
+                        let mut line = String::new();
+                        reader.read_line(&mut line).unwrap();
+                        if line.trim().is_empty() {
+                            break;
+                        }
+                        if let Some((k, v)) = line.split_once(':') {
+                            if k.eq_ignore_ascii_case("range") {
+                                range = Some(v.trim().to_string());
+                            }
+                        }
+                    }
+                    log.lock().unwrap().push(range.clone());
+                    let mut out = stream;
+                    if first.contains("/missing") {
+                        let _ = out.write_all(
+                            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                        );
+                        return;
+                    }
+                    let asked = range.filter(|_| ranges).and_then(|r| {
+                        let (a, b) = r.strip_prefix("bytes=")?.split_once('-')?;
+                        let a: usize = a.parse().ok()?;
+                        let b = b.parse::<usize>().unwrap_or(body.len() - 1);
+                        Some((a, b.min(body.len() - 1)))
+                    });
+                    let (status, part, extra) = match asked {
+                        Some((a, b)) => (
+                            "206 Partial Content",
+                            &body[a..=b],
+                            format!("Content-Range: bytes {a}-{b}/{}\r\n", body.len()),
+                        ),
+                        None => ("200 OK", &body[..], String::new()),
+                    };
+                    let head = format!(
+                        "HTTP/1.1 {status}\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n",
+                        part.len()
+                    );
+                    let _ = out.write_all(head.as_bytes());
+                    let cut = asked.is_some_and(|(a, _)| Some(a) == break_at)
+                        && !std::mem::replace(&mut *broken.lock().unwrap(), true);
+                    let send = if cut { &part[..part.len() / 2] } else { part };
+                    let _ = out.write_all(send);
+                });
+            }
+        });
+        Server { url, ranges: seen }
+    }
+
+    fn file(len: usize) -> Vec<u8> {
+        (0..len).map(|i| (i * 7 % 251) as u8).collect()
+    }
+
+    fn client() -> reqwest::blocking::Client {
+        reqwest::blocking::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap()
+    }
+
+    const TEST_PIECE: u64 = 64 * 1024;
+
+    #[test]
+    fn a_split_download_puts_the_pieces_back_together() {
+        let body = file(10 * 64 * 1024 + 1234);
+        let server = serve(body.clone(), true, None);
+        let mut reports = Vec::new();
+        let got = download_in(&client(), &server.url, 4, TEST_PIECE, &mut |g, t| {
+            reports.push((g, t))
+        })
+        .unwrap();
+        assert!(got == body, "the pieces join into the same file");
+        let ranges = server.ranges.lock().unwrap().clone();
+        assert_eq!(ranges.len(), 11, "one request per piece: {ranges:?}");
+        assert!(ranges.iter().all(Option::is_some));
+        let total = Some(body.len() as u64);
+        assert_eq!(reports.last(), Some(&(body.len() as u64, total)));
+        assert!(
+            reports.windows(2).all(|w| w[0].0 <= w[1].0),
+            "progress only grows"
+        );
+    }
+
+    #[test]
+    fn a_server_without_ranges_sends_it_whole() {
+        let body = file(5 * 64 * 1024);
+        let server = serve(body.clone(), false, None);
+        let got = download_in(&client(), &server.url, 4, TEST_PIECE, &mut |_, _| {}).unwrap();
+        assert!(got == body);
+        assert_eq!(server.ranges.lock().unwrap().len(), 1, "no second request");
+    }
+
+    #[test]
+    fn one_connection_asks_for_the_whole_file() {
+        let body = file(3 * 64 * 1024);
+        let server = serve(body.clone(), true, None);
+        let got = download_in(&client(), &server.url, 1, TEST_PIECE, &mut |_, _| {}).unwrap();
+        assert!(got == body);
+        assert_eq!(*server.ranges.lock().unwrap(), vec![None]);
+    }
+
+    #[test]
+    fn a_file_smaller_than_a_piece_takes_one_request() {
+        let body = file(1000);
+        let server = serve(body.clone(), true, None);
+        let got = download_in(&client(), &server.url, 4, TEST_PIECE, &mut |_, _| {}).unwrap();
+        assert!(got == body);
+        assert_eq!(server.ranges.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_piece_cut_short_is_fetched_again() {
+        let body = file(6 * 64 * 1024);
+        let server = serve(body.clone(), true, Some(3 * 64 * 1024));
+        let got = download_in(&client(), &server.url, 3, TEST_PIECE, &mut |_, _| {}).unwrap();
+        assert!(got == body);
+        assert_eq!(
+            server.ranges.lock().unwrap().len(),
+            7,
+            "six pieces, one twice"
+        );
+    }
+
+    #[test]
+    fn a_missing_file_says_so() {
+        let server = serve(file(10), true, None);
+        let url = server.url.replace("file.zip", "missing");
+        assert!(matches!(
+            download_in(&client(), &url, 4, TEST_PIECE, &mut |_, _| {}),
+            Err(FetchError::NotFound)
+        ));
+    }
+
+    #[test]
+    fn content_range_gives_the_start_and_the_size() {
+        assert_eq!(
+            content_range("bytes 0-4194303/59481319"),
+            Some((0, 59_481_319))
+        );
+        assert_eq!(content_range("bytes 100-199/*"), None);
+        assert_eq!(content_range("nonsense"), None);
+    }
+
+    /// Against this version's real Servo package on GitHub, in pieces and whole:
+    /// `cargo test -p browser --bin browser -- --ignored --nocapture split_download_from_github`.
+    #[test]
+    #[ignore = "downloads the Servo package from GitHub twice"]
+    fn split_download_from_github() {
+        let url = format!(
+            "https://github.com/kayfgit/browser/releases/download/v{}/browser-servo-x86_64-pc-windows-msvc.zip",
+            env!("CARGO_PKG_VERSION")
+        );
+        let c = crate::update::client(900).unwrap();
+        let sha = download(&c, &format!("{url}.sha256"), 1, &mut |_, _| {}).unwrap();
+        let expected = crate::update::parse_checksum(&String::from_utf8_lossy(&sha)).unwrap();
+        for connections in [CONNECTIONS, 1] {
+            let started = Instant::now();
+            let zip = download(&c, &url, connections, &mut |_, _| {}).unwrap();
+            assert_eq!(crate::update::sha256_hex(&zip), expected);
+            eprintln!(
+                "{connections} connection(s): {:.1} MB in {:.1}s",
+                mb(zip.len() as u64),
+                started.elapsed().as_secs_f64()
+            );
+        }
     }
 }

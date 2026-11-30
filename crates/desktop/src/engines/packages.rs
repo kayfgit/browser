@@ -115,18 +115,21 @@ fn urls(package: &Package, version: &str) -> (String, String, String) {
 fn download_and_unpack(
     package: &Package,
     version: &str,
+    connections: usize,
     proxy: &tao::event_loop::EventLoopProxy<UserEvent>,
 ) -> Result<PathBuf, String> {
     let dir = package_dir(package).ok_or("no data folder to install engines into")?;
     let (file, zip_url, sha_url) = urls(package, version);
     let c = crate::update::client(900)?;
     let get = |url: &str| -> Result<Vec<u8>, String> {
-        crate::progress::fetch(&c, url, package.id, package.name, proxy).map_err(|e| match e {
-            crate::progress::FetchError::NotFound => format!(
-                "there's no {} package for version {version} (file {file})",
-                package.name
-            ),
-            other => other.to_string(),
+        crate::progress::fetch(&c, url, package.id, package.name, connections, proxy).map_err(|e| {
+            match e {
+                crate::progress::FetchError::NotFound => format!(
+                    "there's no {} package for version {version} (file {file})",
+                    package.name
+                ),
+                other => other.to_string(),
+            }
         })
     };
     let expected = crate::update::parse_checksum(&String::from_utf8_lossy(&get(&sha_url)?))
@@ -195,8 +198,9 @@ pub(crate) struct Done {
 
 fn spawn_install(package: &'static Package, version: String, asked: bool, app: &App) {
     let proxy = app.proxy.clone();
+    let connections = crate::progress::connections(&app.config);
     std::thread::spawn(move || {
-        let result = download_and_unpack(package, &version, &proxy).map(|_| version);
+        let result = download_and_unpack(package, &version, connections, &proxy).map(|_| version);
         let _ = proxy.send_event(UserEvent::EnginePackage(Done {
             package,
             asked,
