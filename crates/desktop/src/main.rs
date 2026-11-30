@@ -59,6 +59,7 @@ mod favicon;
 mod find;
 mod focus_trace;
 mod freeze;
+mod geometry;
 mod glance;
 mod hints;
 mod journal;

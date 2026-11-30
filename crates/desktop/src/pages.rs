@@ -583,7 +583,11 @@ const CMD_ROWS: &[(&str, &str, &str)] = &[
     ("unzap", ":unzap", "bring back every part of this page hidden with z (Z brings back just the last)"),
     ("glance", ":glance <url> · :glance clicks [on|off]", "open a page in a glance: a card floating over this page, which stays dimmed behind it (`t` keeps it as a tab, `x` / Esc / a click on the page closes it). `clicks on` makes every plain link click open a glance, like Zen; off, it's `q` hints and the right-click menu"),
     ("button", ":button <label> <command> · :unbutton <label> · :buttons [off|reset]", "the clickable buttons on the tab strip (or the sidebar's top row): back, forward, reload and + (new tab) by default. Add one that runs any command (`:button ✉ open -t mail.google.com`), remove one, hide them, or bring the defaults back. :buttons opens a page of them: Enter runs one, d removes, K/J reorder, and a list of ready-made ones (close, reopen, save, history, terminal…) to add with Enter"),
-    ("resize", ":resize · :move", "window-control modes (then hjkl, Esc)"),
+    (
+        "resize",
+        ":resize · :move",
+        "window-control modes (then hjkl, Esc); with values: :resize 1200x800 or 50%x80%, :move 100 50, 10% 5% or center/left/right/top/bottom",
+    ),
     ("error", ":error · :err", "latest error in a read-only vim tab (v/y to select & copy)"),
     ("errors", ":errors · :errs", "every error this session (newest last), same vim tab"),
     ("warn", ":warn · :warns", "latest warning / every warning this session (blocked pop-ups and redirects, engine helpers that restarted, …)"),

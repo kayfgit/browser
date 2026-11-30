@@ -26,7 +26,10 @@ The window is borderless: the tab bar is on top, the command/status bar at the
 bottom, and everything is driven from the keyboard. Drag the tab bar to move the
 window; `:resize` and `:move` enter modes where `h`/`j`/`k`/`l` size or move it
 (hold Shift for fine steps, Ctrl for big ones; `Esc` to finish), and `:f` toggles
-fullscreen. Fullscreen keeps the bars; `;` (below) hides them. A page going fullscreen
+fullscreen. Given values, they go straight there: `:resize 1200x800` (or `1200 800`)
+sets the size in pixels and `:resize 50%x80%` as a share of the screen (minus the
+taskbar), one value sets just the width; `:move 100 50` (or `10% 5%`) puts the
+top-left corner there, and `:move center`, `left`, `right`, `top` or `bottom` snaps it. Fullscreen keeps the bars; `;` (below) hides them. A page going fullscreen
 by itself (YouTube's fullscreen button) does hide them while it lasts.
 
 The tab bar (or the top of the sidebar) has buttons for back `←`, forward `→` and reload

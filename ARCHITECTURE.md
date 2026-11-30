@@ -139,6 +139,7 @@ State that has its own type (each module holds the rules for keeping its fields
 consistent, with tests):
 
 - [cmdline.rs](crates/desktop/src/cmdline.rs): the command bar's text, caret and selection.
+- [geometry.rs](crates/desktop/src/geometry.rs): `:resize` / `:move` values (pixels or % of the screen) and the window size or place they give.
 - [layout.rs](crates/desktop/src/layout.rs): undo/redo of layout changes (`U` / `R`), recorded by stable `TabId`s.
 - [status.rs](crates/desktop/src/status.rs): the status message and when it clears.
 - [visited.rs](crates/desktop/src/visited.rs): visited-URL history with visit times.
