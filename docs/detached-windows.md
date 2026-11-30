@@ -18,7 +18,29 @@ or back into its split); built as separate PRs, the refactor first and on its ow
 
 ## Status
 
-Plan only, nothing built yet.
+- Step 1, the refactor: done (branch `refactor/frame`). What changed from the plan below:
+  - `App.windows` is now `App.entries` (with `active_entry`, `entry_strip`,
+    `push_tab_entry`, `encode_entry` / `decode_entry`). The session file keeps its
+    `windows` field.
+  - `Frame` (frame.rs) holds the OS window, its softbuffer surface and the pointer state
+    (`cursor_pos`, hovers, `tab_drag`, `fs_from_page`, `last_focus_gain`, `has_focus`).
+    `App` has `frames` and `focused`.
+  - **`App.window` stays**, as a clone of the focused frame's window, swapped when focus
+    moves. The ~260 redraw / focus / size calls that follow the keyboard keep working
+    unchanged. Step 2 points the few that belong to one specific window (page
+    fullscreen, pointer events, drawing) at that frame.
+  - **The strip entries and the active tab stay in `App`**, not in `Frame` as first
+    planned. `App.active` is "the tab with the keyboard", which is what its hundreds of
+    uses mean. Step 2 adds, per entry, which frame it belongs to, plus each unfocused
+    frame's own active tab for drawing it.
+  - Not done in step 1, on purpose: routing window events by `window_id` and drawing a
+    given frame. With one frame they can't be tested, and in builds with Servo compiled
+    in, Servo's own tao child windows send events through the same loop, so filtering by
+    window is a behaviour change that step 2 has to check.
+  - Checked by driving the build with real input: `:resize` / `:move`, a page, `:vsplit`,
+    a terminal, `Ctrl+W h`, hints, Insert, passthrough, `:f` twice, Alt+Tab away and back,
+    `:version`, a tab drag with the mouse, `:w` and a relaunch that restored the split and
+    the new tab order.
 
 ## What the user sees
 
@@ -195,7 +217,7 @@ closed detached window after `U` needs the frame recreated. That's allowed to co
 ### Sessions
 
 `Session` gets `frames: Vec<FrameSession>`: geometry, encoded entries and the origin,
-encoded with the existing `encode_window` grammar. The old `window` / `windows` fields stay
+encoded with the existing `encode_entry` grammar. The old `window` / `windows` fields stay
 readable and map to frame 1, so older sessions load unchanged, and frame 1 keeps writing
 them too, so a downgrade still finds its tabs.
 

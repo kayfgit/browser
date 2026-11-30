@@ -58,6 +58,7 @@ mod external;
 mod favicon;
 mod find;
 mod focus_trace;
+mod frame;
 mod freeze;
 mod geometry;
 mod glance;
@@ -293,17 +294,14 @@ fn main() -> Result<()> {
         droplink::install(hwnd, proxy.clone()).err()
     };
 
-    let context = softbuffer::Context::new(window.clone())
-        .map_err(|e| anyhow::anyhow!("softbuffer context: {e}"))?;
-    let surface = softbuffer::Surface::new(&context, window.clone())
-        .map_err(|e| anyhow::anyhow!("softbuffer surface: {e}"))?;
+    let frame = frame::Frame::new(window.clone())?;
 
     let painter = Painter::new(BASE_PX).context("loading font")?;
 
     let mut app = App {
         window: window.clone(),
-        _context: context,
-        surface,
+        frames: vec![frame],
+        focused: 0,
         painter,
         proxy,
         mode: ModeKind::Normal,
@@ -356,11 +354,8 @@ fn main() -> Result<()> {
         torn_down: false,
         res_prev: std::collections::HashMap::new(),
         res_at: Instant::now(),
-        cursor_pos: (0.0, 0.0),
-        bar_hover: false,
         hover_link: None,
         bar_dragging: false,
-        tab_drag: None,
         bar_cmd_scroll: 0,
         page_focus_yielded: false,
         read_request: None,
@@ -368,15 +363,12 @@ fn main() -> Result<()> {
         acting_ai: None,
         config: cfg,
         theme: draw::Theme::default(),
-        last_focus_gain: Instant::now(),
         left_passthrough_at: None,
-        window_focused: true,
         term_blink_at: Instant::now(),
         visited: visited::Visited::default(),
         saved: bookmarks::load(),
         closed_tabs: Vec::new(),
-        fs_from_page: false,
-        windows: Vec::new(),
+        entries: Vec::new(),
         pane_focus: panes::PaneFocus::default(),
         pending_prefix: None,
         layout_history: layout::LayoutHistory::default(),
@@ -405,8 +397,6 @@ fn main() -> Result<()> {
         transfers: Default::default(),
         engine_picks: Vec::new(),
         hud_hidden: false,
-        button_hover: None,
-        tab_hover: None,
         glance: None,
     };
     // Resolve the persisted appearance overrides into the live chrome theme and

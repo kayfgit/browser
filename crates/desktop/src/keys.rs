@@ -26,7 +26,8 @@ impl App {
         // here; the page script has the same guard (`strayTab` in bridge.js).
         if matches!(key.logical_key, Key::Tab)
             && (self.modifiers.alt_key()
-                || self.last_focus_gain.elapsed() < std::time::Duration::from_millis(300))
+                || self.frames[self.focused].last_focus_gain.elapsed()
+                    < std::time::Duration::from_millis(300))
         {
             return;
         }

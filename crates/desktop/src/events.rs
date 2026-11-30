@@ -178,14 +178,14 @@ fn on_window_event(app: &mut App, event: WindowEvent<'_>, control_flow: &mut Con
                 },
             );
             if focused {
-                app.last_focus_gain = Instant::now();
+                app.frames[app.focused].last_focus_gain = Instant::now();
             }
-            app.window_focused = focused;
+            app.frames[app.focused].has_focus = focused;
             app.term_blink_at = Instant::now();
             app.window.request_redraw();
         }
         WindowEvent::CursorMoved { position, .. } => {
-            app.cursor_pos = (position.x, position.y);
+            app.frames[app.focused].cursor_pos = (position.x, position.y);
             // Left-drag inside the command line extends the selection.
             app.bar_drag(position.x);
             // Left-drag inside a terminal pane extends ITS selection.
@@ -203,12 +203,12 @@ fn on_window_event(app: &mut App, event: WindowEvent<'_>, control_flow: &mut Con
             app.update_tab_hover(Some((position.x, position.y)));
             // Highlight the button under the pointer.
             let over_button = app.button_at(position.x, position.y);
-            if over_button != app.button_hover {
-                app.button_hover = over_button;
+            if over_button != app.frames[app.focused].button_hover {
+                app.frames[app.focused].button_hover = over_button;
                 app.window.request_redraw();
             }
-            if over_bar != app.bar_hover {
-                app.bar_hover = over_bar;
+            if over_bar != app.frames[app.focused].bar_hover {
+                app.frames[app.focused].bar_hover = over_bar;
                 if app.mode == ModeKind::Normal {
                     app.window.request_redraw();
                 }
@@ -236,11 +236,11 @@ fn on_window_event(app: &mut App, event: WindowEvent<'_>, control_flow: &mut Con
             // A tab drag keeps wherever the tab got to.
             app.end_tab_drag();
             app.update_tab_hover(None);
-            if app.button_hover.take().is_some() {
+            if app.frames[app.focused].button_hover.take().is_some() {
                 app.window.request_redraw();
             }
-            if app.bar_hover {
-                app.bar_hover = false;
+            if app.frames[app.focused].bar_hover {
+                app.frames[app.focused].bar_hover = false;
                 if app.mode == ModeKind::Normal {
                     app.window.request_redraw();
                 }
@@ -270,11 +270,17 @@ fn on_window_event(app: &mut App, event: WindowEvent<'_>, control_flow: &mut Con
             button: MouseButton::Right,
             ..
         } => {
-            crate::journal::log("mouse", format!("right press at {:?}", app.cursor_pos));
+            crate::journal::log(
+                "mouse",
+                format!("right press at {:?}", app.frames[app.focused].cursor_pos),
+            );
             // A terminal program reading the mouse gets the right button; otherwise
             // a right press copies the surface's selection.
             if !app.term_mouse_button_press(2) {
-                app.right_click_copy(app.cursor_pos.0, app.cursor_pos.1)
+                app.right_click_copy(
+                    app.frames[app.focused].cursor_pos.0,
+                    app.frames[app.focused].cursor_pos.1,
+                )
             }
         }
         WindowEvent::MouseInput {
@@ -303,44 +309,57 @@ fn on_window_event(app: &mut App, event: WindowEvent<'_>, control_flow: &mut Con
             button: MouseButton::Left,
             ..
         } => {
-            crate::journal::log("mouse", format!("left press at {:?}", app.cursor_pos));
+            crate::journal::log(
+                "mouse",
+                format!("left press at {:?}", app.frames[app.focused].cursor_pos),
+            );
             let (_, h) = app.inner();
             let bar_top = h as f64 - app.bar_h() as f64;
-            let on_bar = app.bar_h() > 0 && app.cursor_pos.1 >= bar_top;
+            let on_bar = app.bar_h() > 0 && app.frames[app.focused].cursor_pos.1 >= bar_top;
             app.click_away_from_bar(on_bar);
             if on_bar {
                 // Click the command/status bar: edit the URL or place the caret.
-                app.bar_click(app.cursor_pos.0);
-            } else if let Some(i) = app.button_at(app.cursor_pos.0, app.cursor_pos.1) {
+                app.bar_click(app.frames[app.focused].cursor_pos.0);
+            } else if let Some(i) = app.button_at(
+                app.frames[app.focused].cursor_pos.0,
+                app.frames[app.focused].cursor_pos.1,
+            ) {
                 // A clickable button (back / forward / reload, or the user's own).
                 app.press_button(i);
-            } else if let Some((pos, button)) =
-                app.tab_button_at(app.cursor_pos.0, app.cursor_pos.1)
-            {
+            } else if let Some((pos, button)) = app.tab_button_at(
+                app.frames[app.focused].cursor_pos.0,
+                app.frames[app.focused].cursor_pos.1,
+            ) {
                 // A hovered tab's close or mute button.
                 app.press_tab_button(pos, button);
-            } else if app.sidebar_w() > 0 && app.cursor_pos.0 < app.sidebar_w() as f64 {
+            } else if app.sidebar_w() > 0
+                && app.frames[app.focused].cursor_pos.0 < app.sidebar_w() as f64
+            {
                 // The vertical tab sidebar: a row switches to that tab (and can be
                 // dragged up or down), the empty space below the tabs moves the
                 // (borderless) window.
-                if let Some(i) = app.sidebar_tab_at(app.cursor_pos.1) {
+                if let Some(i) = app.sidebar_tab_at(app.frames[app.focused].cursor_pos.1) {
                     app.jump_to(i);
-                    app.start_tab_drag(i, app.cursor_pos.1);
+                    app.start_tab_drag(i, app.frames[app.focused].cursor_pos.1);
                     app.window.request_redraw();
                 } else {
                     let _ = app.window.drag_window();
                 }
-            } else if !app.tabs.is_empty() && app.cursor_pos.1 < app.tab_bar_h() as f64 {
-                if let Some(i) = app.tab_at_pixel(app.cursor_pos.0) {
+            } else if !app.tabs.is_empty()
+                && app.frames[app.focused].cursor_pos.1 < app.tab_bar_h() as f64
+            {
+                if let Some(i) = app.tab_at_pixel(app.frames[app.focused].cursor_pos.0) {
                     // Switch to the tab, and arm a drag to reorder it.
                     app.jump_to(i);
-                    app.start_tab_drag(i, app.cursor_pos.0);
+                    app.start_tab_drag(i, app.frames[app.focused].cursor_pos.0);
                     app.window.request_redraw();
                 } else {
                     let _ = app.window.drag_window();
                 }
-            } else if let Some((tab, rect)) = app.pane_at_pixel(app.cursor_pos.0, app.cursor_pos.1)
-            {
+            } else if let Some((tab, rect)) = app.pane_at_pixel(
+                app.frames[app.focused].cursor_pos.0,
+                app.frames[app.focused].cursor_pos.1,
+            ) {
                 // A press on a (native) pane below the tab bar. Web panes
                 // consume the click in their own HWND, so this only fires for
                 // terminal/read/vim/blank panes; the web half of the same
@@ -354,7 +373,12 @@ fn on_window_event(app: &mut App, event: WindowEvent<'_>, control_flow: &mut Con
                 // start a drag-selection if that pane is a terminal (also when
                 // unsplit — one terminal filling the band still selects).
                 if !app.term_click_link(tab, rect) && !app.term_mouse_press(tab, rect, 0) {
-                    app.term_select_start(tab, rect, app.cursor_pos.0, app.cursor_pos.1);
+                    app.term_select_start(
+                        tab,
+                        rect,
+                        app.frames[app.focused].cursor_pos.0,
+                        app.frames[app.focused].cursor_pos.1,
+                    );
                 }
             }
         }

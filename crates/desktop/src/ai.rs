@@ -1552,7 +1552,7 @@ impl App {
         match self.tabs.iter().position(|t| t.is_blank()) {
             Some(idx) => self.show_tab(idx),
             None => {
-                let last = self.push_tab_window(Tab::blank());
+                let last = self.push_tab_entry(Tab::blank());
                 self.show_tab(last);
             }
         }

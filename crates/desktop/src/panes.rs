@@ -39,7 +39,7 @@ pub(crate) enum PaneNode {
 }
 
 /// Most recently focused tabs. Resolve against the current tree so moving or
-/// reordering windows cannot attach remembered focus to the wrong split.
+/// reordering entries cannot attach remembered focus to the wrong split.
 #[derive(Default)]
 pub(crate) struct PaneFocus(Vec<usize>);
 
@@ -94,7 +94,7 @@ impl PaneNode {
     }
 
     /// Whether any leaf shows `tab` — a cheap, allocation-free membership test (used
-    /// to find which window holds the active tab, on every layout/draw).
+    /// to find which entry holds the active tab, on every layout/draw).
     pub(crate) fn contains_leaf(&self, tab: usize) -> bool {
         match self {
             PaneNode::Leaf(t) => *t == tab,
@@ -323,34 +323,34 @@ impl App {
         }
     }
 
-    /// Index into [`windows`](Self::windows) of the active window — the one whose pane
+    /// Index into [`entries`](Self::entries) of the active entry — the one whose pane
     /// tree holds the active tab. `None` when nothing is open, or when the active tab is
     /// the windowless `:ai` singleton (which overlays the whole band).
-    pub(crate) fn active_window(&self) -> Option<usize> {
+    pub(crate) fn active_entry(&self) -> Option<usize> {
         let a = self.active?;
-        self.windows.iter().position(|tree| tree.contains_leaf(a))
+        self.entries.iter().position(|tree| tree.contains_leaf(a))
     }
 
-    /// Whether the active window is split into more than one pane (a `Split` tree).
+    /// Whether the active entry is split into more than one pane (a `Split` tree).
     /// False for a standalone tab, the `:ai` overlay, or the welcome screen.
     pub(crate) fn is_split(&self) -> bool {
-        self.active_window()
-            .is_some_and(|w| matches!(self.windows[w], PaneNode::Split { .. }))
+        self.active_entry()
+            .is_some_and(|w| matches!(self.entries[w], PaneNode::Split { .. }))
     }
 
     /// The current pane tiling: each `(tab, rect)` to paint/position, plus the divider
-    /// rects between them. Only the ACTIVE window is tiled (the rest are hidden); a
+    /// rects between them. Only the ACTIVE entry is tiled (the rest are hidden); a
     /// standalone tab or the `:ai` overlay fills the whole content band.
     pub(crate) fn pane_layout(&self) -> (Vec<(usize, PaneRect)>, Vec<PaneRect>) {
         let band = self.content_band();
         let mut panes = Vec::new();
         let mut divs = Vec::new();
-        // A focused glance floats over its page's window (see `glance`).
+        // A focused glance floats over its page's entry (see `glance`).
         if self.glance_layout(band, &mut panes, &mut divs) {
             return (panes, divs);
         }
-        match self.active_window() {
-            Some(w) => self.windows[w].layout(band, &mut panes, &mut divs),
+        match self.active_entry() {
+            Some(w) => self.entries[w].layout(band, &mut panes, &mut divs),
             None => {
                 if let Some(a) = self.active {
                     panes.push((a, band));
@@ -513,7 +513,7 @@ impl App {
     /// (with a hint) when nothing lies along that axis to resize.
     pub(crate) fn resize_pane(&mut self, dir: char) {
         let Some(a) = self.active else { return };
-        let Some(w) = self.active_window() else {
+        let Some(w) = self.active_entry() else {
             return;
         };
         // `h`/`l` move a Row split's divider (delta on the left child's width); `j`/`k`
@@ -527,7 +527,7 @@ impl App {
             _ => return,
         };
         let before = self.layout_now();
-        if self.windows[w].resize_split(a, axis, delta) {
+        if self.entries[w].resize_split(a, axis, delta) {
             self.record_layout(ChangeKind::Resize, before, Vec::new(), Vec::new());
             self.refresh_visibility();
             self.window.request_redraw();
@@ -552,7 +552,7 @@ impl App {
 
     /// Split the focused pane, opening a new blank pane beside it (`:vsplit` = Row,
     /// side by side; `:split` = Col, stacked) and focusing the new pane. The new pane
-    /// grows the ACTIVE window's tree, so it stays "inside" the same tab-strip entry
+    /// grows the ACTIVE entry's tree, so it stays "inside" the same tab-strip entry
     /// (tmux-style) rather than spawning another tab.
     /// Give each pop-up the engine built ([`UserEvent::PopupPane`](crate::UserEvent::PopupPane))
     /// a pane: a side-by-side split beside the page that opened it, as wide as the
@@ -572,11 +572,11 @@ impl App {
                 .iter()
                 .position(|t| t.webview().is_some_and(|v| v.identity().id == popup.opener));
             let place = opener.and_then(|o| {
-                let w = self.windows.iter().position(|w| w.contains_leaf(o))?;
+                let w = self.entries.iter().position(|w| w.contains_leaf(o))?;
                 Some((o, w))
             });
             // How much of the opener's width the opener keeps. The opener's pane is the
-            // whole content band unless its window is already split; the band is close
+            // whole content band unless its entry is already split; the band is close
             // enough either way, the pane can be resized after (Ctrl+W H/L).
             let ratio = match popup.width {
                 Some(css_w) => {
@@ -604,10 +604,10 @@ impl App {
             });
             match place {
                 Some((o, w)) => {
-                    let tree = std::mem::replace(&mut self.windows[w], PaneNode::Leaf(idx));
-                    self.windows[w] = tree.insert_split_at(o, SplitDir::Row, idx, ratio);
+                    let tree = std::mem::replace(&mut self.entries[w], PaneNode::Leaf(idx));
+                    self.entries[w] = tree.insert_split_at(o, SplitDir::Row, idx, ratio);
                 }
-                None => self.windows.push(PaneNode::Leaf(idx)),
+                None => self.entries.push(PaneNode::Leaf(idx)),
             }
             self.active = Some(idx);
             self.mode = ModeKind::Normal;
@@ -633,7 +633,7 @@ impl App {
         // The welcome screen splits like an empty pane: it becomes one first. Closing
         // every pane but one empty one turns it back into the welcome screen.
         if self.active.is_none() {
-            let idx = self.push_tab_window(Tab::blank());
+            let idx = self.push_tab_entry(Tab::blank());
             self.active = Some(idx);
             created.push(self.tabs[idx].id);
         }
@@ -641,16 +641,16 @@ impl App {
             self.set_status("no pane to split — open something first");
             return;
         };
-        // The `:ai` singleton has no window of its own (it overlays the band); there's
+        // The `:ai` singleton has no entry of its own (it overlays the band); there's
         // nothing to tile it against, so don't fold it into a split.
-        let Some(w) = self.active_window() else {
+        let Some(w) = self.active_entry() else {
             self.set_status("can't split this — open a page first");
             return;
         };
         let new_idx = self.tabs.len();
         self.tabs.push(Tab::blank());
-        let tree = std::mem::replace(&mut self.windows[w], PaneNode::Leaf(new_idx));
-        self.windows[w] = tree.insert_split(a, dir, new_idx);
+        let tree = std::mem::replace(&mut self.entries[w], PaneNode::Leaf(new_idx));
+        self.entries[w] = tree.insert_split(a, dir, new_idx);
         self.active = Some(new_idx);
         self.mode = ModeKind::Normal;
         self.find_reset();
@@ -662,15 +662,15 @@ impl App {
     }
 
     /// `Ctrl+W <n>` in Normal: start moving a pane. `win` is a tab-bar entry index. If it
-    /// is the active window, grab its focused pane to rearrange in place; otherwise pull
-    /// that tab into the active window as a new pane beside the focused one. Either way we
+    /// is the active entry, grab its focused pane to rearrange in place; otherwise pull
+    /// that tab into the active entry as a new pane beside the focused one. Either way we
     /// enter [`PaneMove`](ModeKind::PaneMove) with the grabbed pane highlighted yellow.
     pub(crate) fn grab_pane_move(&mut self, win: usize) {
-        let Some(aw) = self.active_window() else {
+        let Some(aw) = self.active_entry() else {
             self.set_status("can't move panes here — open a page first");
             return;
         };
-        if win >= self.windows.len() {
+        if win >= self.entries.len() {
             self.set_status("no such tab to grab");
             return;
         }
@@ -679,18 +679,18 @@ impl App {
         }
         let Some(anchor) = self.active else { return };
         // Snapshot first so Esc can restore the exact prior layout (including the pulled
-        // tab's own window).
-        self.pane_move_orig = Some((self.windows.clone(), self.active));
-        let tab = self.windows[win].first_leaf();
-        // Add the pulled tab beside the focused pane in the active window…
-        let tree = std::mem::replace(&mut self.windows[aw], PaneNode::Leaf(tab));
-        self.windows[aw] = tree.insert_split(anchor, SplitDir::Row, tab);
-        // …then remove it from its source window, dropping that window if it's now empty.
-        let src = std::mem::replace(&mut self.windows[win], PaneNode::Leaf(tab));
+        // tab's own entry).
+        self.pane_move_orig = Some((self.entries.clone(), self.active));
+        let tab = self.entries[win].first_leaf();
+        // Add the pulled tab beside the focused pane in the active entry…
+        let tree = std::mem::replace(&mut self.entries[aw], PaneNode::Leaf(tab));
+        self.entries[aw] = tree.insert_split(anchor, SplitDir::Row, tab);
+        // …then remove it from its source entry, dropping that entry if it's now empty.
+        let src = std::mem::replace(&mut self.entries[win], PaneNode::Leaf(tab));
         match src.prune(tab) {
-            Some(t) => self.windows[win] = t,
+            Some(t) => self.entries[win] = t,
             None => {
-                self.windows.remove(win);
+                self.entries.remove(win);
             }
         }
         self.active = Some(tab);
@@ -698,17 +698,17 @@ impl App {
     }
 
     /// Grab the currently focused pane to rearrange it within its split (`Ctrl+W m`). A
-    /// no-op (with a hint) unless the active window is actually split.
+    /// no-op (with a hint) unless the active entry is actually split.
     pub(crate) fn grab_focused_pane_move(&mut self) {
-        let Some(aw) = self.active_window() else {
+        let Some(aw) = self.active_entry() else {
             self.set_status("nothing to move — open a page first");
             return;
         };
-        if !matches!(self.windows[aw], PaneNode::Split { .. }) {
+        if !matches!(self.entries[aw], PaneNode::Split { .. }) {
             self.set_status("this tab isn't split — split it first (Ctrl+W v)");
             return;
         }
-        self.pane_move_orig = Some((self.windows.clone(), self.active));
+        self.pane_move_orig = Some((self.entries.clone(), self.active));
         self.enter_pane_move();
     }
 
@@ -731,10 +731,10 @@ impl App {
         let Some(t) = self.pane_neighbor(dir) else {
             return;
         };
-        let Some(aw) = self.active_window() else {
+        let Some(aw) = self.active_entry() else {
             return;
         };
-        self.windows[aw].swap_leaves(a, t);
+        self.entries[aw].swap_leaves(a, t);
         self.refresh_visibility();
         self.window.set_focus();
         self.window.request_redraw();
@@ -754,10 +754,10 @@ impl App {
     }
 
     /// Cancel the move: restore the arrangement snapshotted when the pane was grabbed
-    /// (undoing any swaps and, for a pulled-in tab, returning it to its own window).
+    /// (undoing any swaps and, for a pulled-in tab, returning it to its own entry).
     pub(crate) fn revert_pane_move(&mut self) {
         if let Some((windows, active)) = self.pane_move_orig.take() {
-            self.windows = windows;
+            self.entries = windows;
             self.active = active;
         }
         self.mode = ModeKind::Normal;
@@ -772,19 +772,19 @@ impl App {
     /// the pane is already standalone.
     pub(crate) fn break_pane(&mut self) {
         let Some(a) = self.active else { return };
-        let Some(aw) = self.active_window() else {
+        let Some(aw) = self.active_entry() else {
             return;
         };
-        if !matches!(self.windows[aw], PaneNode::Split { .. }) {
+        if !matches!(self.entries[aw], PaneNode::Split { .. }) {
             self.set_status("pane isn't split — nothing to break out");
             return;
         }
         let before = self.layout_now();
-        let src = std::mem::replace(&mut self.windows[aw], PaneNode::Leaf(a));
+        let src = std::mem::replace(&mut self.entries[aw], PaneNode::Leaf(a));
         if let Some(t) = src.prune(a) {
-            self.windows[aw] = t;
+            self.entries[aw] = t;
         }
-        self.windows.push(PaneNode::Leaf(a));
+        self.entries.push(PaneNode::Leaf(a));
         self.record_layout(ChangeKind::BreakOut, before, Vec::new(), Vec::new());
         self.mode = ModeKind::Normal;
         self.find_reset();
@@ -800,12 +800,12 @@ impl App {
     /// any other splits are left alone. A no-op (with a hint) unless the pane is split.
     pub(crate) fn toggle_pane_orientation(&mut self) {
         let Some(a) = self.active else { return };
-        let Some(aw) = self.active_window() else {
+        let Some(aw) = self.active_entry() else {
             self.set_status("nothing to flip — open a page first");
             return;
         };
         let before = self.layout_now();
-        if self.windows[aw].flip_parent_split(a) {
+        if self.entries[aw].flip_parent_split(a) {
             self.record_layout(ChangeKind::Flip, before, Vec::new(), Vec::new());
             self.refresh_visibility();
             self.window.set_focus();
@@ -827,15 +827,15 @@ impl App {
 }
 
 // --- Session persistence of the pane layout -------------------------------------------
-// A window's tree is stored as a compact string so it drops into the TOML session as a
+// An entry's tree is stored as a compact string so it drops into the TOML session as a
 // plain `Vec<String>` (no fragile nested-enum tables). Grammar: a leaf is its tab index;
 // a split is `R`/`C` (Row/Col) + ratio + `(a|b)`, e.g. `R0.5000(0|C0.6000(1|2))`.
 
-/// Encode a window's pane tree to its string form, remapping each leaf's LIVE tab index
+/// Encode a strip entry's pane tree to its string form, remapping each leaf's LIVE tab index
 /// to a SAVED-tab index via `live_to_saved` and pruning leaves that aren't being saved
 /// (collapsing the split into its surviving side, exactly like [`PaneNode::prune`]).
 /// `None` when the whole tree maps away (every leaf was unsaved).
-pub(crate) fn encode_window(tree: &PaneNode, live_to_saved: &[Option<usize>]) -> Option<String> {
+pub(crate) fn encode_entry(tree: &PaneNode, live_to_saved: &[Option<usize>]) -> Option<String> {
     match tree {
         PaneNode::Leaf(t) => live_to_saved
             .get(*t)
@@ -845,8 +845,8 @@ pub(crate) fn encode_window(tree: &PaneNode, live_to_saved: &[Option<usize>]) ->
         PaneNode::Split { dir, ratio, a, b } => {
             let dc = if *dir == SplitDir::Row { 'R' } else { 'C' };
             match (
-                encode_window(a, live_to_saved),
-                encode_window(b, live_to_saved),
+                encode_entry(a, live_to_saved),
+                encode_entry(b, live_to_saved),
             ) {
                 (Some(a), Some(b)) => Some(format!("{dc}{ratio:.4}({a}|{b})")),
                 (Some(x), None) | (None, Some(x)) => Some(x),
@@ -856,19 +856,19 @@ pub(crate) fn encode_window(tree: &PaneNode, live_to_saved: &[Option<usize>]) ->
     }
 }
 
-/// Decode a window string back into a tree of LIVE tab indices, translating each stored
+/// Decode an entry string back into a tree of LIVE tab indices, translating each stored
 /// SAVED index through `saved_to_live` and pruning any tab that didn't come back (e.g. an
 /// async read tab not yet restored). `None` if the string is malformed or fully pruned.
-pub(crate) fn decode_window(s: &str, saved_to_live: &[Option<usize>]) -> Option<PaneNode> {
+pub(crate) fn decode_entry(s: &str, saved_to_live: &[Option<usize>]) -> Option<PaneNode> {
     let (tree, rest) = parse_node(s)?;
     if !rest.is_empty() {
         return None;
     }
-    remap_window(tree, saved_to_live)
+    remap_entry(tree, saved_to_live)
 }
 
 /// Recursive-descent parse of one node, returning it and the unconsumed tail. Leaves are
-/// left as their stored (saved) indices; [`decode_window`] remaps them afterwards.
+/// left as their stored (saved) indices; [`decode_entry`] remaps them afterwards.
 fn parse_node(s: &str) -> Option<(PaneNode, &str)> {
     let first = s.as_bytes().first()?;
     match first {
@@ -903,11 +903,11 @@ fn parse_node(s: &str) -> Option<(PaneNode, &str)> {
 }
 
 /// Translate a parsed tree's saved indices to live ones, pruning unmapped leaves.
-fn remap_window(node: PaneNode, map: &[Option<usize>]) -> Option<PaneNode> {
+fn remap_entry(node: PaneNode, map: &[Option<usize>]) -> Option<PaneNode> {
     match node {
         PaneNode::Leaf(s) => map.get(s).copied().flatten().map(PaneNode::Leaf),
         PaneNode::Split { dir, ratio, a, b } => {
-            match (remap_window(*a, map), remap_window(*b, map)) {
+            match (remap_entry(*a, map), remap_entry(*b, map)) {
                 (Some(a), Some(b)) => Some(PaneNode::Split {
                     dir,
                     ratio,
@@ -942,7 +942,7 @@ mod tests {
     }
 
     #[test]
-    fn focus_survives_switching_between_split_windows() {
+    fn focus_survives_switching_between_split_entries() {
         let left = split(SplitDir::Row, 0, 1).insert_split(1, SplitDir::Col, 2);
         let right = split(SplitDir::Row, 3, 4);
         let mut focus = PaneFocus::default();
@@ -954,7 +954,7 @@ mod tests {
         focus.remember(1); // mouse or keyboard selects another pane
         focus.remember(4);
         assert_eq!(focus.target(&left), 1);
-        // Window order has no bearing on the remembered pane.
+        // Entry order has no bearing on the remembered pane.
         let windows = [right, left];
         assert_eq!(focus.target(&windows[0]), 4);
         assert_eq!(focus.target(&windows[1]), 1);
@@ -966,7 +966,7 @@ mod tests {
         let mut focus = PaneFocus::default();
         focus.remember(1);
         focus.remember(2);
-        focus.remove(0); // closing an earlier window shifts both panes
+        focus.remove(0); // closing an earlier entry shifts both panes
         tree.shift_after_remove(0);
         assert_eq!(focus.target(&tree), 1);
         tree = tree.prune(1).unwrap();
@@ -998,7 +998,7 @@ mod tests {
         focus.remember(1);
         focus.remember(2);
         let old = split(SplitDir::Row, 0, 1);
-        // Moving pane 1 out leaves pane 0 as the old window's focus.
+        // Moving pane 1 out leaves pane 0 as the old entry's focus.
         assert_eq!(focus.target(&old.clone().prune(1).unwrap()), 0);
         let moved = split(SplitDir::Col, 2, 1);
         focus.remember(1);
@@ -1108,11 +1108,11 @@ mod tests {
         };
         // Identity save map → the canonical string.
         let id = [Some(0), Some(1), Some(2)];
-        let enc = encode_window(&tree, &id).expect("encodes");
+        let enc = encode_entry(&tree, &id).expect("encodes");
         assert_eq!(enc, "R0.5000(0|C0.6000(1|2))");
         // Restore with a shifted map (saved i → live i+10): shape/ratios preserved.
         let shift = [Some(10), Some(11), Some(12)];
-        let back = decode_window(&enc, &shift).expect("decodes");
+        let back = decode_entry(&enc, &shift).expect("decodes");
         assert_eq!(leaves(&back), vec![10, 11, 12]);
         match &back {
             PaneNode::Split { ratio, .. } => assert!((*ratio - 0.5).abs() < 1e-4),
@@ -1125,11 +1125,11 @@ mod tests {
         // A split of tabs 0 and 1 where tab 1 didn't come back (None) collapses to a lone
         // leaf 0; a leaf that's entirely gone yields None.
         let none_for_1 = [Some(5), None];
-        let one = decode_window("R0.5000(0|1)", &none_for_1).expect("collapses to survivor");
+        let one = decode_entry("R0.5000(0|1)", &none_for_1).expect("collapses to survivor");
         assert!(matches!(one, PaneNode::Leaf(5)));
-        assert!(decode_window("3", &[None, None, None, None]).is_none());
+        assert!(decode_entry("3", &[None, None, None, None]).is_none());
         // Malformed strings are rejected, not panicked on.
-        assert!(decode_window("R0.5(0|", &[Some(0), Some(1)]).is_none());
+        assert!(decode_entry("R0.5(0|", &[Some(0), Some(1)]).is_none());
     }
 
     #[test]

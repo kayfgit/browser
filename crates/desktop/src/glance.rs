@@ -78,7 +78,7 @@ impl App {
         }
         let Some(opener) = self
             .active
-            .filter(|&a| self.windows.iter().any(|w| w.contains_leaf(a)))
+            .filter(|&a| self.entries.iter().any(|w| w.contains_leaf(a)))
         else {
             self.open_tab(&url, self.nojs, true);
             return;
@@ -160,9 +160,9 @@ impl App {
         self.dim_opener(false);
         self.glance = None;
         let after = opener
-            .and_then(|o| self.windows.iter().position(|w| w.contains_leaf(o)))
-            .map_or(self.windows.len(), |w| w + 1);
-        self.windows.insert(after, PaneNode::Leaf(i));
+            .and_then(|o| self.entries.iter().position(|w| w.contains_leaf(o)))
+            .map_or(self.entries.len(), |w| w + 1);
+        self.entries.insert(after, PaneNode::Leaf(i));
         self.active = Some(i);
         self.refresh_visibility();
         self.set_status("kept the glance as a tab");
@@ -205,8 +205,8 @@ impl App {
         let opener = self
             .glance
             .and_then(|g| self.tabs.iter().position(|t| t.id == g.opener));
-        if let Some(w) = opener.and_then(|o| self.windows.iter().position(|w| w.contains_leaf(o))) {
-            self.windows[w].layout(band, panes, divs);
+        if let Some(w) = opener.and_then(|o| self.entries.iter().position(|w| w.contains_leaf(o))) {
+            self.entries[w].layout(band, panes, divs);
         }
         panes.push((i, glance_rect(band)));
         true
