@@ -34,6 +34,49 @@ pub(crate) fn handle_of(window: &Window) -> isize {
     }
 }
 
+/// Whether the left mouse button was held as of the input being handled (always true
+/// off Windows, where the release isn't known to go missing). `GetKeyState`, not
+/// `GetAsyncKeyState`: a move still queued from before the release must see it held.
+pub(crate) fn left_button_down() -> bool {
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_LBUTTON};
+        (unsafe { GetKeyState(VK_LBUTTON.0 as i32) } as u16 & 0x8000) != 0
+    }
+    #[cfg(not(windows))]
+    {
+        true
+    }
+}
+
+/// Whether the left mouse button is held right now, outside the flow of input (for a
+/// timer checking on a carried window).
+pub(crate) fn left_button_held_now() -> bool {
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+        (unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) } as u16 & 0x8000) != 0
+    }
+    #[cfg(not(windows))]
+    {
+        true
+    }
+}
+
+/// The pointer's position on screen (physical px), if known.
+pub(crate) fn cursor_on_screen() -> Option<(i32, i32)> {
+    #[cfg(windows)]
+    {
+        let mut p = windows::Win32::Foundation::POINT::default();
+        unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut p) }
+            .ok()
+            .map(|_| (p.x, p.y))
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
 /// The browser window with native handle `handle`, if it's still open; else the
 /// first one still open (a page whose window closed opens pop-ups there).
 pub(crate) fn window_by_handle(handle: isize) -> Option<Rc<Window>> {
@@ -74,10 +117,23 @@ pub(crate) struct Origin {
 /// that asked for it (see `App::run_frame_requests`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FrameRequest {
-    /// `:detach`: move the focused window's active strip entry into a new window.
-    Detach,
+    /// `:detach`, or a tab pulled out of its window: move the focused window's active
+    /// strip entry into a new window, with its top-left near `at` (screen px) if given.
+    /// `carry`: the window follows the pointer until it's let go (`App::carry`).
+    Detach { at: Option<(i32, i32)>, carry: bool },
     /// `:newwindow`: open an empty window.
     New,
+}
+
+/// A window being carried by one of its tabs (pulled out of a tab strip, button still
+/// held): it follows the pointer, and letting go leaves it there, or puts its tab into
+/// the window whose tab strip it's let go over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Carry {
+    /// The window carried, by [`Frame::id`].
+    pub(crate) frame: u64,
+    /// Where the pointer holds it: this far in from its top-left corner (physical px).
+    pub(crate) grab: (i32, i32),
 }
 
 /// One browser window.

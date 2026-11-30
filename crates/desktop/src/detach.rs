@@ -21,6 +21,9 @@ use crate::{App, ModeKind, UserEvent};
 
 /// How far down and right of its window a detached window opens, in physical px.
 const DETACH_OFFSET: i32 = 40;
+/// Where a tab pulled out of the window holds its new window: this far in from its
+/// top-left corner (physical px), about where its own tab sits in the new strip.
+const DROP_GRAB: (i32, i32) = (60, 12);
 
 impl App {
     /// The window whose OS window is `id`.
@@ -201,15 +204,255 @@ impl App {
             self.set_status("this is the window's only tab: open another first");
             return;
         }
-        self.frame_requests.push(FrameRequest::Detach);
+        self.frame_requests.push(FrameRequest::Detach {
+            at: None,
+            carry: false,
+        });
+    }
+
+    /// The browser window right under screen point `at` beneath window `k` (the one
+    /// being carried, which is under the pointer itself): walking down from `k` in
+    /// screen order, the first visible window that contains the point, if it's one of
+    /// ours. Another program's window on top of ours hides it, as it would the eye.
+    fn frame_below(&self, k: usize, at: (i32, i32)) -> Option<usize> {
+        #[cfg(windows)]
+        {
+            use windows::Win32::Foundation::{HWND, RECT};
+            use windows::Win32::UI::WindowsAndMessaging::{
+                GetWindow, GetWindowRect, IsWindowVisible, GW_HWNDNEXT,
+            };
+            let mut h = HWND(frame::handle_of(&self.frames[k].window) as *mut _);
+            loop {
+                h = match unsafe { GetWindow(h, GW_HWNDNEXT) } {
+                    Ok(next) if !next.is_invalid() => next,
+                    _ => return None,
+                };
+                if !unsafe { IsWindowVisible(h) }.as_bool() {
+                    continue;
+                }
+                let mut r = RECT::default();
+                if unsafe { GetWindowRect(h, &mut r) }.is_err() {
+                    continue;
+                }
+                if at.0 >= r.left && at.0 < r.right && at.1 >= r.top && at.1 < r.bottom {
+                    let found = h.0 as isize;
+                    return self
+                        .frames
+                        .iter()
+                        .position(|f| frame::handle_of(&f.window) == found);
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            self.frames.iter().enumerate().position(|(j, f)| {
+                let (Ok(p), s) = (f.window.outer_position(), f.window.outer_size()) else {
+                    return false;
+                };
+                j != k
+                    && at.0 >= p.x
+                    && at.1 >= p.y
+                    && at.0 < p.x + s.width as i32
+                    && at.1 < p.y + s.height as i32
+            })
+        }
+    }
+
+    /// Where on window `k`'s tab strip (or sidebar) screen point `at` falls: the slot
+    /// in front of the tab under it, or the end over the strip's empty part. `None`
+    /// off the strip.
+    fn strip_slot(&mut self, k: usize, at: (i32, i32)) -> Option<usize> {
+        let origin = self.frames[k].window.inner_position().ok()?;
+        let (x, y) = ((at.0 - origin.x) as f64, (at.1 - origin.y) as f64);
+        self.with_frame(k, |app| {
+            let on_strip = if app.sidebar_w() > 0 {
+                x >= 0.0 && x <= app.sidebar_w() as f64
+            } else {
+                y >= 0.0 && y <= app.tab_bar_h() as f64 && x >= 0.0
+            };
+            on_strip.then(|| {
+                let over = if app.sidebar_w() > 0 {
+                    app.sidebar_tab_at(y)
+                } else {
+                    app.tab_at_pixel(x)
+                };
+                over.unwrap_or(app.entries.len())
+            })
+        })
+    }
+
+    /// Where a tab dropped at screen point `at` on window `k` goes in its strip: in
+    /// front of the tab under the pointer on its tab strip, else last.
+    fn drop_slot(&mut self, k: usize, at: (i32, i32)) -> usize {
+        self.strip_slot(k, at).unwrap_or(usize::MAX)
+    }
+
+    /// A tab dragged out of this window and let go over window `dest` at `at` (screen
+    /// px): move strip entry `pos` into `dest`'s strip there, and give `dest` the
+    /// keyboard. A detached window left with nothing closes, as with `:attach`.
+    pub(crate) fn move_entry_to_frame(&mut self, pos: usize, dest: usize, at: (i32, i32)) {
+        let from = self.focused;
+        if pos >= self.entries.len() || dest >= self.frames.len() || dest == from {
+            return;
+        }
+        if from == 0 && self.entries.len() < 2 {
+            self.set_status("this is the window's only tab: open another first");
+            return;
+        }
+        let mut tabs = Vec::new();
+        self.entries[pos].leaves(&mut tabs);
+        let to_handle = frame::handle_of(&self.frames[dest].window);
+        if let Err(e) = self.move_pages(&tabs, to_handle, frame::handle_of(&self.window)) {
+            self.set_error(format!("couldn't move the tab: {e}"));
+            return;
+        }
+        let slot = self.drop_slot(dest, at);
+        let tree = self.entries.remove(pos);
+        let moved_active = self
+            .active
+            .filter(|a| tabs.contains(a))
+            .unwrap_or_else(|| tree.first_leaf());
+        self.active = if self.entries.is_empty() {
+            None
+        } else {
+            let stay = pos.min(self.entries.len() - 1);
+            Some(self.pane_focus.target(&self.entries[stay]))
+        };
+        if let Some(strip) = self.frames[dest].strip.as_mut() {
+            let at = slot.min(strip.entries.len());
+            strip.entries.insert(at, tree);
+            strip.active = Some(moved_active);
+        }
+        crate::journal::log(
+            "window",
+            format!("moved tab {} into window {}", pos + 1, dest + 1),
+        );
+        let from_id = self.frames[from].id;
+        let emptied = self.entries.is_empty() && self.frames[from].origin.is_some();
+        self.swap_strip(dest);
+        // The window it left: closes if it was a detached one left empty, else closes
+        // the gap.
+        if let Some(k) = self.frames.iter().position(|f| f.id == from_id) {
+            if emptied {
+                self.remove_frame(k);
+            } else {
+                self.refresh_frame(k);
+                self.frames[k].window.request_redraw();
+            }
+        }
+        self.retitle_frames();
+        self.refresh_visibility();
+        self.window.set_focus();
+    }
+
+    /// A tab pulled out of this window (button still held): detach strip entry `pos`
+    /// into a window that follows the pointer from now on, or, for the window's only
+    /// tab, carry the window itself. See [`carry_follow`](Self::carry_follow).
+    pub(crate) fn begin_carry(&mut self, pos: usize) {
+        let Some(at) = frame::cursor_on_screen() else {
+            return;
+        };
+        if pos >= self.entries.len() {
+            return;
+        }
+        if self.entries.len() >= 2 {
+            self.active = Some(self.pane_focus.target(&self.entries[pos]));
+            crate::journal::log(
+                "window",
+                format!("tab {} pulled out of the window", pos + 1),
+            );
+            self.frame_requests.push(FrameRequest::Detach {
+                at: Some(at),
+                carry: true,
+            });
+        } else {
+            let Ok(p) = self.window.outer_position() else {
+                return;
+            };
+            self.carry = Some(frame::Carry {
+                frame: self.frames[self.focused].id,
+                grab: (at.0 - p.x, at.1 - p.y),
+            });
+        }
+        self.set_status(
+            "let go to leave the window here, or over a tab strip to put the tab there",
+        );
+    }
+
+    /// Where letting the carried window `k` go at `at` would put its tab: the window
+    /// under it and the slot in its tab strip, when the pointer is on one.
+    fn dock_target(&mut self, k: usize, at: (i32, i32)) -> Option<(usize, usize)> {
+        let t = self.frame_below(k, at)?;
+        let slot = self.strip_slot(t, at)?;
+        Some((t, slot))
+    }
+
+    /// The pointer moved while a window is carried: it follows, and the bar says what
+    /// letting go will do.
+    pub(crate) fn carry_follow(&mut self) {
+        let Some(carry) = self.carry else {
+            return;
+        };
+        let Some(k) = self.frames.iter().position(|f| f.id == carry.frame) else {
+            self.carry = None;
+            return;
+        };
+        let Some(at) = frame::cursor_on_screen() else {
+            return;
+        };
+        self.frames[k]
+            .window
+            .set_outer_position(tao::dpi::PhysicalPosition::new(
+                at.0 - carry.grab.0,
+                at.1 - carry.grab.1,
+            ));
+        let note = match self.dock_target(k, at) {
+            Some((t, _)) => format!("let go to put this tab into window {}", t + 1),
+            None => "let go to leave the window here".to_string(),
+        };
+        if self.status.text() != note {
+            self.set_status(note);
+        }
+    }
+
+    /// The button was let go while carrying a window: it stays where it is and takes
+    /// the keyboard, or, let go over another window's tab strip, its tab goes there.
+    pub(crate) fn carry_drop(&mut self) {
+        let Some(carry) = self.carry.take() else {
+            return;
+        };
+        self.clear_status();
+        let Some(k) = self.frames.iter().position(|f| f.id == carry.frame) else {
+            return;
+        };
+        let at = frame::cursor_on_screen();
+        let dock = at.and_then(|p| self.dock_target(k, p).map(|(t, _)| (t, p)));
+        self.focus_frame(k);
+        match (dock, self.active_entry()) {
+            (Some((t, p)), Some(pos)) => self.move_entry_to_frame(pos, t, p),
+            _ => self.window.set_focus(),
+        }
+    }
+
+    /// The event-loop timer while a window is carried: follow the pointer, and end the
+    /// carry if the button came up without the release reaching us.
+    pub(crate) fn carry_tick(&mut self) {
+        if self.carry.is_none() {
+            return;
+        }
+        if frame::left_button_held_now() {
+            self.carry_follow();
+        } else {
+            self.carry_drop();
+        }
     }
 
     /// Make the windows asked for during the last event (see [`FrameRequest`]).
     pub(crate) fn run_frame_requests(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
         for request in std::mem::take(&mut self.frame_requests) {
             match request {
-                FrameRequest::Detach => {
-                    if let Err(e) = self.detach_now(target) {
+                FrameRequest::Detach { at, carry } => {
+                    if let Err(e) = self.detach_now(target, at, carry) {
                         self.set_error(format!("couldn't detach: {e:#}"));
                     }
                 }
@@ -232,9 +475,17 @@ impl App {
     }
 
     /// A new browser window beside the focused one, the same size; not yet listed.
-    fn open_frame(&mut self, target: &EventLoopWindowTarget<UserEvent>) -> anyhow::Result<Frame> {
+    /// `focused`: it takes the focus as it opens (not one carried by a tab drag, which
+    /// must leave the drag's mouse capture where it is).
+    fn open_frame(
+        &mut self,
+        target: &EventLoopWindowTarget<UserEvent>,
+        focused: bool,
+    ) -> anyhow::Result<Frame> {
         let size = self.window.inner_size();
-        let mut builder = crate::window_builder().with_inner_size(size);
+        let mut builder = crate::window_builder()
+            .with_inner_size(size)
+            .with_focused(focused);
         if let Ok(p) = self.window.outer_position() {
             builder = builder.with_position(tao::dpi::PhysicalPosition::new(
                 p.x + DETACH_OFFSET,
@@ -254,7 +505,7 @@ impl App {
     }
 
     fn new_window_now(&mut self, target: &EventLoopWindowTarget<UserEvent>) -> anyhow::Result<()> {
-        let mut frame = self.open_frame(target)?;
+        let mut frame = self.open_frame(target, true)?;
         frame.strip = Some(Strip::default());
         self.frames.push(frame);
         let k = self.frames.len() - 1;
@@ -265,10 +516,24 @@ impl App {
         Ok(())
     }
 
-    fn detach_now(&mut self, target: &EventLoopWindowTarget<UserEvent>) -> anyhow::Result<()> {
+    fn detach_now(
+        &mut self,
+        target: &EventLoopWindowTarget<UserEvent>,
+        at: Option<(i32, i32)>,
+        carry: bool,
+    ) -> anyhow::Result<()> {
         let e = self.active_entry().context("nothing to detach")?;
         anyhow::ensure!(self.entries.len() >= 2, "it's the window's only tab");
-        let mut frame = self.open_frame(target)?;
+        let mut frame = self.open_frame(target, !carry)?;
+        // Dropped there: the window opens under the pointer, as if held by its tab.
+        if let Some((x, y)) = at {
+            frame
+                .window
+                .set_outer_position(tao::dpi::PhysicalPosition::new(
+                    x - DROP_GRAB.0,
+                    y - DROP_GRAB.1,
+                ));
+        }
         let window = frame.window.clone();
         frame.origin = Some(Origin {
             frame: self.frames[self.focused].id,
@@ -303,10 +568,21 @@ impl App {
             format!("detached {} tab(s) into window {}", tabs.len(), k + 1),
         );
         self.retitle_frames();
-        // The old window closes the gap, then the new one takes the keyboard.
+        // The old window closes the gap.
         self.refresh_visibility();
-        self.focus_frame(k);
-        self.window.set_focus();
+        if carry {
+            // Pulled out by its tab: it follows the pointer until let go, and gets the
+            // keyboard then (`carry_drop`).
+            self.carry = Some(frame::Carry {
+                frame: self.frames[k].id,
+                grab: DROP_GRAB,
+            });
+            self.refresh_frame(k);
+            self.frames[k].window.request_redraw();
+        } else {
+            self.focus_frame(k);
+            self.window.set_focus();
+        }
         Ok(())
     }
 

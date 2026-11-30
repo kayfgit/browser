@@ -409,6 +409,8 @@ pub(crate) struct App {
     pub(crate) next_frame_id: u64,
     /// Windows to create once the current event is done (they need the event loop).
     pub(crate) frame_requests: Vec<crate::frame::FrameRequest>,
+    /// A window being carried by its tab, following the pointer (see `detach.rs`).
+    pub(crate) carry: Option<crate::frame::Carry>,
     pub(crate) painter: Painter,
     pub(crate) proxy: EventLoopProxy<UserEvent>,
 

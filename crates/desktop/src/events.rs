@@ -26,6 +26,34 @@ pub(crate) fn handle(
         event => event,
     };
     *control_flow = ControlFlow::Wait;
+    // A window carried by its tab follows the pointer: every move (whichever window
+    // has the mouse) moves it, and letting go puts it down (see `detach.rs`).
+    if app.carry.is_some() {
+        match &event {
+            Event::WindowEvent {
+                event: WindowEvent::CursorMoved { .. },
+                ..
+            } => {
+                app.carry_follow();
+                schedule_wakeup(app, control_flow);
+                return;
+            }
+            Event::WindowEvent {
+                event:
+                    WindowEvent::MouseInput {
+                        state: ElementState::Released,
+                        button: MouseButton::Left,
+                        ..
+                    },
+                ..
+            } => {
+                app.carry_drop();
+                schedule_wakeup(app, control_flow);
+                return;
+            }
+            _ => {}
+        }
+    }
     match event {
         Event::NewEvents(StartCause::ResumeTimeReached { .. }) => on_timer(app),
         // An event for another of the browser's windows (`:detach`) goes to it. One
@@ -99,8 +127,12 @@ fn log_state_change(app: &mut App) {
 /// A `WaitUntil` deadline set by [`schedule_wakeup`] passed: blink cursors, advance the
 /// loading sweep, expire status messages, poll focus and the `:res` monitor.
 fn on_timer(app: &mut App) {
+    // A carried window keeps up with the pointer even between mouse events.
+    app.carry_tick();
     // With several windows, the keyboard follows whichever the OS has in front.
-    app.follow_foreground();
+    if app.carry.is_none() {
+        app.follow_foreground();
+    }
     // A transient status flash (e.g. a finished background `:ai`) times out.
     app.expire_status_flash();
     app.expire_staged_note();
@@ -288,8 +320,8 @@ fn on_window_event(app: &mut App, event: WindowEvent<'_>, control_flow: &mut Con
             }
             app.term_mouse_hover = None;
             app.clear_term_link_hover();
-            // A tab drag keeps wherever the tab got to.
-            app.end_tab_drag();
+            // A tab drag goes on outside the window: it may be thrown out to detach it.
+            app.tab_drag_left();
             app.update_tab_hover(None);
             if app.frames[app.focused].button_hover.take().is_some() {
                 app.window.request_redraw();
@@ -901,6 +933,16 @@ fn schedule_wakeup(app: &App, control_flow: &mut ControlFlow) {
             // Wake at the resize-mode idle deadline so it can auto-exit.
             *control_flow =
                 ControlFlow::WaitUntil(app.pane_resize_at + crate::app::PANE_RESIZE_TIMEOUT);
+        }
+        // A window carried by its tab: follow the pointer at about 60 per second, as
+        // a backstop to the mouse events (only during the carry).
+        if app.carry.is_some() {
+            let deadline = Instant::now() + Duration::from_millis(16);
+            let next = match *control_flow {
+                ControlFlow::WaitUntil(t) => t.min(deadline),
+                _ => deadline,
+            };
+            *control_flow = ControlFlow::WaitUntil(next);
         }
         // Several windows: check which one the OS has in front a few times a second
         // (a click on another window's page moves the keyboard there without telling

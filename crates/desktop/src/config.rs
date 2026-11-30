@@ -132,6 +132,9 @@ pub(crate) struct WindowsConfig {
     /// `:detach` can move a tab into a window of its own.
     #[serde(default)]
     pub(crate) detach: Option<bool>,
+    /// A tab dragged out of the window and let go detaches into a window of its own.
+    #[serde(default)]
+    pub(crate) drag_detach: Option<bool>,
 }
 
 /// The `[cmdline]` table: the command bar.
@@ -260,6 +263,11 @@ pub(crate) const SETTINGS: &[Setting] = &[
         desc: ":detach (Ctrl+W d) moves the current tab or split into a window of its own; :attach (Ctrl+W a) sends it back where it came from; :focus N, Ctrl+W ] and [ move between windows",
     },
     Setting {
+        key: "windows.drag_detach",
+        default: true,
+        desc: "drag a tab out of the window and it detaches at once into a window of its own that follows the pointer; let go over another window's tab strip to put it there (needs windows.detach)",
+    },
+    Setting {
         key: "cmdline.right_fills_suggestion",
         default: true,
         desc: "Right arrow at the end of the command line fills in the gray suggestion, like PowerShell and nushell (Tab and Ctrl+Right also do)",
@@ -358,6 +366,7 @@ impl Config {
             "network.parallel_downloads" => self.network.parallel_downloads,
             "log.focus" => self.log.focus,
             "windows.detach" => self.windows.detach,
+            "windows.drag_detach" => self.windows.drag_detach,
             "cmdline.right_fills_suggestion" => self.cmdline.right_fills_suggestion,
             "term.mouse_reporting" => self.term.mouse_reporting,
             "term.text_styles" => self.term.text_styles,
@@ -389,6 +398,7 @@ impl Config {
             "network.parallel_downloads" => &mut self.network.parallel_downloads,
             "log.focus" => &mut self.log.focus,
             "windows.detach" => &mut self.windows.detach,
+            "windows.drag_detach" => &mut self.windows.drag_detach,
             "cmdline.right_fills_suggestion" => &mut self.cmdline.right_fills_suggestion,
             "term.mouse_reporting" => &mut self.term.mouse_reporting,
             "term.text_styles" => &mut self.term.text_styles,
