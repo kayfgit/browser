@@ -613,7 +613,7 @@ const CMD_ROWS: &[(&str, &str, &str)] = &[
     ("inspect", ":inspect · :devtools", "open the developer tools for this page (also F12, Ctrl+Shift+I, or right-click → Inspect)"),
     ("source", ":source · :viewsource · :src", "view this page's source in a new tab (also Ctrl+Shift+U, or right-click → View page source)"),
     ("update", ":update · :update install · :update auto|notify|off", "check for a newer version and show what's in it; install installs it now and restarts the browser with your tabs. auto (the default): updates download in the background and install when you quit; notify: only announce them; off: no checks"),
-    ("detach", ":detach (Ctrl+W d)", "move the current tab, or the split it's in, into a browser window of its own; the page keeps going (no reload) and a terminal keeps running"),
+    ("detach", ":detach (Ctrl+W d)", "move the current tab, or the split it's in, into a browser window of its own; the page keeps going (no reload) and a terminal keeps running. Dragging a tab out of the window and letting go does the same, opening where it was dropped"),
     ("attach", ":attach [N] (Ctrl+W a)", "in a detached window: send its tabs back to where they came from (or into window N, after its tabs) and close it"),
     ("newwindow", ":newwindow · :nw (Ctrl+W n)", "open an empty browser window; it stays open when its last tab closes, and :attach N merges it into window N"),
     ("focus", ":focus N (Ctrl+W ] / [)", "give window N the keyboard and bring it to the front (Ctrl+W ] and [ go to the next and previous window; Alt+Tab works too)"),

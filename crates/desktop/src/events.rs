@@ -288,8 +288,8 @@ fn on_window_event(app: &mut App, event: WindowEvent<'_>, control_flow: &mut Con
             }
             app.term_mouse_hover = None;
             app.clear_term_link_hover();
-            // A tab drag keeps wherever the tab got to.
-            app.end_tab_drag();
+            // A tab drag goes on outside the window: it may be thrown out to detach it.
+            app.tab_drag_left();
             app.update_tab_hover(None);
             if app.frames[app.focused].button_hover.take().is_some() {
                 app.window.request_redraw();

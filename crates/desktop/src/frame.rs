@@ -74,8 +74,9 @@ pub(crate) struct Origin {
 /// that asked for it (see `App::run_frame_requests`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FrameRequest {
-    /// `:detach`: move the focused window's active strip entry into a new window.
-    Detach,
+    /// `:detach`: move the focused window's active strip entry into a new window, with
+    /// its top-left near `at` (screen px) when a dragged tab was dropped there.
+    Detach { at: Option<(i32, i32)> },
     /// `:newwindow`: open an empty window.
     New,
 }

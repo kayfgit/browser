@@ -1498,7 +1498,13 @@ impl App {
             pos,
             last: at,
             before: self.layout_now(),
+            outside: false,
         });
+    }
+
+    /// Whether a dragged tab can be thrown out of the window to detach it.
+    fn drag_detach_on(&self) -> bool {
+        self.config.setting("windows.drag_detach") && self.config.setting("windows.detach")
     }
 
     /// The pointer moved to `(x, y)`: if a tab is being dragged and the pointer has
@@ -1506,6 +1512,34 @@ impl App {
     /// The direction check stops a narrow tab dragged over a wide one from swapping
     /// back and forth, since after the swap the pointer is still over the wide tab.
     pub(crate) fn tab_drag_move(&mut self, x: f64, y: f64) {
+        let Some(drag) = self.frames[self.focused].tab_drag.as_ref() else {
+            return;
+        };
+        // The release can go missing when the pointer is outside the window: a move
+        // with the button already up means the drag is over (no detach then).
+        if !left_button_down() {
+            if let Some(drag) = self.frames[self.focused].tab_drag.as_mut() {
+                drag.outside = false;
+            }
+            self.end_tab_drag();
+            return;
+        }
+        // Out past the window's edge: say that letting go detaches it.
+        let outside = self.drag_detach_on() && dropped_outside((x, y), self.inner());
+        if outside != drag.outside {
+            if let Some(drag) = self.frames[self.focused].tab_drag.as_mut() {
+                drag.outside = outside;
+            }
+            if outside {
+                self.set_status("let go to detach this tab into a window of its own");
+            } else {
+                self.clear_status();
+            }
+            self.window.request_redraw();
+        }
+        if outside {
+            return;
+        }
         let Some(drag) = self.frames[self.focused].tab_drag.as_ref() else {
             return;
         };
@@ -1534,16 +1568,30 @@ impl App {
         }
     }
 
-    /// The button was released (or the pointer left the window): end the drag, and
-    /// record the whole move as ONE layout change, so a single `U` puts it back.
+    /// The button was released: end the drag, and record the whole move as ONE layout
+    /// change, so a single `u` puts it back. Let go out past the window's edge, the tab
+    /// is detached into a window of its own, opening where it was dropped.
     pub(crate) fn end_tab_drag(&mut self) {
-        if let Some(drag) = self.frames[self.focused].tab_drag.take() {
-            self.record_layout(
-                crate::layout::ChangeKind::Reorder,
-                drag.before,
-                Vec::new(),
-                Vec::new(),
-            );
+        let Some(drag) = self.frames[self.focused].tab_drag.take() else {
+            return;
+        };
+        self.record_layout(
+            crate::layout::ChangeKind::Reorder,
+            drag.before,
+            Vec::new(),
+            Vec::new(),
+        );
+        if drag.outside {
+            self.clear_status();
+            self.detach_entry_at(drag.pos, cursor_on_screen());
+        }
+    }
+
+    /// The pointer left the window: a tab drag goes on (it may be thrown out of the
+    /// window to detach it), unless that's switched off, when it ends where it is.
+    pub(crate) fn tab_drag_left(&mut self) {
+        if !self.drag_detach_on() {
+            self.end_tab_drag();
         }
     }
 
@@ -2248,6 +2296,8 @@ pub(crate) struct TabDrag {
     last: f64,
     /// The layout when the drag began, so the whole drag is one undo step.
     before: crate::layout::Layout,
+    /// The pointer is out past the window's edge: letting go there detaches the tab.
+    outside: bool,
 }
 
 /// Where a tab dragged from strip position `pos` should go, given the tab `over`
@@ -2258,13 +2308,74 @@ fn drag_step(pos: usize, over: usize, delta: f64) -> Option<usize> {
     toward.then_some(over)
 }
 
+/// Whether the left mouse button was held as of the input being handled (always true
+/// off Windows, where the release isn't known to go missing). `GetKeyState`, not
+/// `GetAsyncKeyState`: a move still queued from before the release must see it held,
+/// or a tab let go outside the window would lose its detach to that move.
+fn left_button_down() -> bool {
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_LBUTTON};
+        (unsafe { GetKeyState(VK_LBUTTON.0 as i32) } as u16 & 0x8000) != 0
+    }
+    #[cfg(not(windows))]
+    {
+        true
+    }
+}
+
+/// The pointer's position on screen (physical px), if known.
+fn cursor_on_screen() -> Option<(i32, i32)> {
+    #[cfg(windows)]
+    {
+        let mut p = windows::Win32::Foundation::POINT::default();
+        unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut p) }
+            .ok()
+            .map(|_| (p.x, p.y))
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// How far past the window's edge (physical px) a dragged tab must be let go to leave
+/// the window: a little slack, so a drag that just overshoots the strip stays a move.
+const DROP_OUTSIDE_SLACK: f64 = 40.0;
+
+/// Whether a tab dragged to `pos` (window pixels, may be negative) has been taken out
+/// of a window of `size`, so letting go detaches it.
+fn dropped_outside(pos: (f64, f64), size: (u32, u32)) -> bool {
+    let (x, y) = pos;
+    let (w, h) = (size.0 as f64, size.1 as f64);
+    x < -DROP_OUTSIDE_SLACK
+        || y < -DROP_OUTSIDE_SLACK
+        || x > w + DROP_OUTSIDE_SLACK
+        || y > h + DROP_OUTSIDE_SLACK
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        deproxy_translate, download_name, drag_step, is_risky_download, is_translate_proxy,
-        nav_push, origin_of, parse_tab_flag, url_is_ad_host, NavEntry, NavKind, NAV_CAP,
+        deproxy_translate, download_name, drag_step, dropped_outside, is_risky_download,
+        is_translate_proxy, nav_push, origin_of, parse_tab_flag, url_is_ad_host, NavEntry, NavKind,
+        NAV_CAP,
     };
     use std::path::Path;
+
+    #[test]
+    fn a_tab_let_go_past_the_windows_edge_is_dropped_outside() {
+        let size = (1200, 800);
+        // Inside, or only just over an edge: still a drag along the strip.
+        assert!(!dropped_outside((600.0, 20.0), size));
+        assert!(!dropped_outside((-5.0, 20.0), size));
+        assert!(!dropped_outside((600.0, 805.0), size));
+        // Clearly past any edge: out of the window.
+        assert!(dropped_outside((600.0, -60.0), size));
+        assert!(dropped_outside((-60.0, 300.0), size));
+        assert!(dropped_outside((1300.0, 300.0), size));
+        assert!(dropped_outside((600.0, 900.0), size));
+    }
 
     #[test]
     fn a_dragged_tab_moves_onto_the_tab_it_is_pulled_toward() {

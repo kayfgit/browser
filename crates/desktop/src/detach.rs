@@ -21,6 +21,9 @@ use crate::{App, ModeKind, UserEvent};
 
 /// How far down and right of its window a detached window opens, in physical px.
 const DETACH_OFFSET: i32 = 40;
+/// Where a tab dropped outside the window holds its new window: this far in from its
+/// top-left corner (physical px), about where its own tab sits in the new strip.
+const DROP_GRAB: (i32, i32) = (60, 12);
 
 impl App {
     /// The window whose OS window is `id`.
@@ -201,15 +204,32 @@ impl App {
             self.set_status("this is the window's only tab: open another first");
             return;
         }
-        self.frame_requests.push(FrameRequest::Detach);
+        self.frame_requests.push(FrameRequest::Detach { at: None });
     }
 
+    /// A tab dragged out of the window and let go at `at` (screen px): detach strip
+    /// entry `pos` into a window of its own, opening there.
+    pub(crate) fn detach_entry_at(&mut self, pos: usize, at: Option<(i32, i32)>) {
+        if pos >= self.entries.len() {
+            return;
+        }
+        if self.entries.len() < 2 {
+            self.set_status("this is the window's only tab: open another first");
+            return;
+        }
+        self.active = Some(self.pane_focus.target(&self.entries[pos]));
+        crate::journal::log(
+            "window",
+            format!("tab {} dropped outside the window", pos + 1),
+        );
+        self.frame_requests.push(FrameRequest::Detach { at });
+    }
     /// Make the windows asked for during the last event (see [`FrameRequest`]).
     pub(crate) fn run_frame_requests(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
         for request in std::mem::take(&mut self.frame_requests) {
             match request {
-                FrameRequest::Detach => {
-                    if let Err(e) = self.detach_now(target) {
+                FrameRequest::Detach { at } => {
+                    if let Err(e) = self.detach_now(target, at) {
                         self.set_error(format!("couldn't detach: {e:#}"));
                     }
                 }
@@ -265,10 +285,23 @@ impl App {
         Ok(())
     }
 
-    fn detach_now(&mut self, target: &EventLoopWindowTarget<UserEvent>) -> anyhow::Result<()> {
+    fn detach_now(
+        &mut self,
+        target: &EventLoopWindowTarget<UserEvent>,
+        at: Option<(i32, i32)>,
+    ) -> anyhow::Result<()> {
         let e = self.active_entry().context("nothing to detach")?;
         anyhow::ensure!(self.entries.len() >= 2, "it's the window's only tab");
         let mut frame = self.open_frame(target)?;
+        // Dropped there: the window opens under the pointer, as if held by its tab.
+        if let Some((x, y)) = at {
+            frame
+                .window
+                .set_outer_position(tao::dpi::PhysicalPosition::new(
+                    x - DROP_GRAB.0,
+                    y - DROP_GRAB.1,
+                ));
+        }
         let window = frame.window.clone();
         frame.origin = Some(Origin {
             frame: self.frames[self.focused].id,

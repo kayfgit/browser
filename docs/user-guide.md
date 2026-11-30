@@ -37,8 +37,10 @@ by itself (YouTube's fullscreen button) does hide them while it lasts.
 `:detach` (`Ctrl+W d`) moves the current tab into a browser window of its own (in a
 split, just the focused pane's tab-strip entry, split and all). Nothing reloads: a page
 carries on where it was and a terminal keeps running. Each window is a full browser
-window with its own tabs, splits and bars. `:newwindow` (`:nw`, `Ctrl+W n`) opens an
-empty one instead.
+window with its own tabs, splits and bars. You can also drag a tab out of the tab strip
+and let it go outside the window: it detaches into a window of its own, opening where you
+dropped it (the bar says so once you're far enough out; bring it back in to cancel).
+`:newwindow` (`:nw`, `Ctrl+W n`) opens an empty one instead.
 
 - Move between windows with Alt+Tab, `:focus 2`, or `Ctrl+W ]` / `Ctrl+W [` (next /
   previous). `:windows` lists them; with more than one, each title reads
@@ -377,6 +379,7 @@ the `[tabs]` and `[term]` tables of `config.toml` (`:theme` opens it), and `:ai`
 | `engines.trident` | off | Trident (Internet Explorer 11) can open pages (`:engine install trident` / `remove trident` flip it). |
 | `engines.picker_on_launch` | on | The engine picker opens once on the first launch that has it (`:engine pick` opens it any time). |
 | `network.parallel_downloads` | on | Updates and engine downloads are fetched in pieces over 6 connections at once: several times faster where each single connection is slow (GitHub's file servers often are). Off: one connection. |
+| `windows.drag_detach` | on | A tab dragged out of the window and let go detaches into a window of its own, opening where it was dropped. Off: a drag only moves tabs along the strip. |
 | `windows.detach` | on | `:detach` moves a tab into a window of its own and `:newwindow` opens an empty one (see *More than one window*). Off: both explain they're switched off. |
 | `cmdline.right_fills_suggestion` | on | Right arrow at the end of the command line fills in the gray suggestion, like PowerShell and nushell. Off: Right only moves the caret (Tab and Ctrl+Right still accept). |
 | `log.focus` | on | The diagnostic log notes which app is in front and which window holds the browser's keyboard (program names only, never window titles), to track down keys going missing after switching back to the browser. |

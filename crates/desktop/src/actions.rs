@@ -51,6 +51,7 @@ const SETTING_KEYS: &[&str] = &[
     "network.parallel_downloads",
     "log.focus",
     "windows.detach",
+    "windows.drag_detach",
     "cmdline.right_fills_suggestion",
     "term.mouse_reporting",
     "term.text_styles",
