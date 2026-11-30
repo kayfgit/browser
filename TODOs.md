@@ -37,6 +37,7 @@ feats:
 [] - allow values on :resize and :move, something like ":resize 30x20" or ":resize 30 20"
 [] - maybe allow multiple detached windows, for example i could :detach a page and it would detach itself from the main browser, and :attach would attach it again. it would allow having multiple little terminal windows anywhere the users want (i sure would like that)
 [] - should have a :cancel command or something that immediately interrupts whatever is currently going on, be it an update install, an engine install, or anything that is in progress
+[] - click and hold a tab and throw it outside the browser to detach it (like normal browsers do). should also work with splits eventually, maybe holding shift or ctrl while dragging since a regular hold on a split just highlights stuff
 
 maybes:
 [~] - allow :ai to completely customize the browser, for example "the commandbar is too small, make it 25% taller and change the background color to green" or "change X keybind to Y"
