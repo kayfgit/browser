@@ -1,3 +1,4 @@
+```text
 current todos.
 
 * in the todo means its a high priority, the more there is, the highest the chance it will be implemented on the next update
@@ -45,3 +46,4 @@ maybes:
 [] - maybe add webkit as a third engine, so web devs on windows/linux can check their sites against apple's engine without a mac. use playwright's prebuilt windows webkit build (downloaded only on :engine install webkit) instead of building it ourselves. its webkit, not safari: no apple fonts, some codecs missing, no ios touch/viewport stuff, so it catches most "broken in safari" bugs but not all. first do a quick spike to check it can draw inside our panes
 [] - maybe add gecko (firefox) as an engine too. mozilla has no desktop embedding api (geckoview is android only), so it'd run as a separate firefox process (playwright ships a patched windows firefox) driven remotely with its window put inside our pane. that's the same plumbing webkit needs, so build that external-engine host once and use it for both
 [] - maybe add ladybird once it runs on windows. its a fully independent engine written from scratch off the specs, good at finding pages that lean on quirks instead of standards. its 2026 alpha is linux/macos only, windows is just a teaser for now
+```
