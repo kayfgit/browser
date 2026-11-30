@@ -125,6 +125,7 @@ The core, in reading order:
 - [main.rs](crates/desktop/src/main.rs): startup.
 - [app.rs](crates/desktop/src/app.rs): `App`, `UserEvent`, `ModeKind`; window size and zoom, focus reclaim, status and error reporting, session save/restore.
 - [frame.rs](crates/desktop/src/frame.rs): `Frame`, one browser window (its OS window, the surface the shell paints, the pointer over it); `App::frames`, with `App::window` the focused one. One today; more with `:detach` ([docs/detached-windows.md](docs/detached-windows.md)).
+- [detach.rs](crates/desktop/src/detach.rs): detached windows (`:detach`, `:attach`, `:focus`, `:windows`): the focused window's strip lives in `App`, the others' in their `Frame`, swapped on focus (`focus_frame`) or for a moment to lay out or draw another window (`with_frame`).
 - [events.rs](crates/desktop/src/events.rs): the event loop.
 - [journal.rs](crates/desktop/src/journal.rs): the diagnostic log, one file per launch in `%LOCALAPPDATA%\browser\data\logs` (`:logs`); also catches panics and native crashes (minidump) into it. Detailed on purpose during early development.
 - [focus_trace.rs](crates/desktop/src/focus_trace.rs): logs which app is in front and which window holds the keyboard (`log.focus`), to trace keys that go missing after switching back.

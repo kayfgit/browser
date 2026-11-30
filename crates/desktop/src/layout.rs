@@ -387,6 +387,10 @@ impl App {
 
     /// `U` / `:undo` — undo the last layout change.
     pub(crate) fn undo_layout(&mut self) {
+        if self.frames.len() > 1 {
+            self.set_status("undo isn't available while a window is detached yet (:attach first)");
+            return;
+        }
         let Some(change) = self.layout_history.undo.pop() else {
             self.set_status("no layout change to undo");
             return;
@@ -406,6 +410,10 @@ impl App {
 
     /// `R` / `:redo` — redo the last undone layout change.
     pub(crate) fn redo_layout(&mut self) {
+        if self.frames.len() > 1 {
+            self.set_status("redo isn't available while a window is detached yet (:attach first)");
+            return;
+        }
         let Some(change) = self.layout_history.redo.pop() else {
             self.set_status("nothing to redo");
             return;
@@ -462,7 +470,8 @@ impl App {
     /// tab it doesn't mention keeps an entry of its own.
     fn set_layout(&mut self, target: &Layout) {
         let (mut entries, active) = from_layout(target, &self.tab_ids());
-        let mut placed = Vec::new();
+        // Tabs in other windows are already placed (there).
+        let mut placed = self.tabs_in_other_frames();
         for tree in &entries {
             tree.leaves(&mut placed);
         }

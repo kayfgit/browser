@@ -1118,7 +1118,25 @@ impl App {
             }
         }
         self.entries = kept;
-        if self.tabs.is_empty() || self.entries.is_empty() {
+        // Other windows' strips index the same tabs: repair them too, and close a
+        // detached window that just lost its last tab.
+        for f in &mut self.frames {
+            if let Some(strip) = f.strip.as_mut() {
+                crate::frame::strip_drop_tab(strip, i);
+            }
+        }
+        if self.frames.len() > 1 {
+            self.close_empty_frames();
+        }
+        if self.tabs.is_empty() {
+            return None;
+        }
+        // The focused detached window's last tab: back to the window it came from,
+        // where focus lands on that window's own active tab.
+        if self.entries.is_empty() && self.close_empty_focused_frame() {
+            return self.active;
+        }
+        if self.entries.is_empty() {
             return None;
         }
         // Land on the active entry (still at index `aw` if it survived; otherwise the
@@ -1539,8 +1557,13 @@ impl App {
             self.config.setting("tabs.hide_when_minimized"),
             self.window.is_minimized(),
         );
+        // Pages in other windows are theirs to place (`detach`): leave them be.
+        let elsewhere = self.tabs_in_other_frames();
         for (i, tab) in self.tabs.iter().enumerate() {
             let Some(wv) = tab.webview() else { continue };
+            if elsewhere.contains(&i) {
+                continue;
+            }
             // Frozen: every web tab stays hidden (and suspended) regardless of layout,
             // so switching tabs can't un-hide one. `:unfreeze` clears the flag.
             // Minimized with `tabs.hide_when_minimized`: hidden too, so the engine

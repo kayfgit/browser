@@ -179,6 +179,13 @@ impl App {
                 KeyCode::KeyB | KeyCode::KeyT => self.break_pane(),
                 // Flip the focused pane's split between side-by-side and stacked.
                 KeyCode::KeyR => self.toggle_pane_orientation(),
+                // Detached windows: `d` detaches this entry into a window of its own,
+                // `a` sends a detached window's tabs back, `]` / `[` move the keyboard
+                // to the next / previous window.
+                KeyCode::KeyD => self.detach(),
+                KeyCode::KeyA => self.attach(None),
+                KeyCode::BracketRight => self.cycle_window(1),
+                KeyCode::BracketLeft => self.cycle_window(-1),
                 _ => {
                     if let Some(n) = digit_index(key.physical_key) {
                         self.grab_pane_move(n);

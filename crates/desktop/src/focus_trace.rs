@@ -110,7 +110,6 @@ mod win {
     use super::{Place, Tracker};
 
     struct State {
-        root: HWND,
         hooks: [HWINEVENTHOOK; 2],
         tracker: Tracker,
     }
@@ -142,7 +141,6 @@ mod win {
                     let hooks = [hook(EVENT_SYSTEM_FOREGROUND), hook(EVENT_OBJECT_FOCUS)];
                     let front = unsafe { GetForegroundWindow() } == root;
                     *s = Some(State {
-                        root,
                         hooks,
                         tracker: Tracker::new(front),
                     });
@@ -186,8 +184,8 @@ mod win {
         let lines = STATE.with(|s| {
             let mut s = s.try_borrow_mut().ok()?;
             let state = s.as_mut()?;
-            let root = state.root;
-            let ours = |w: HWND| !w.is_invalid() && unsafe { GetAncestor(w, GA_ROOT) } == root;
+            // Any of the browser's windows (several with `:detach`), and the pages inside.
+            let ours = |w: HWND| !w.is_invalid() && in_browser(w);
             let front = unsafe { GetForegroundWindow() };
             let front_ours = ours(front);
             // Still behind: what other programs do isn't ours to look at.
@@ -195,10 +193,10 @@ mod win {
                 return None;
             }
             let mut lines = Vec::new();
-            lines.extend(state.tracker.foreground(&place(front, root, front_ours)));
+            lines.extend(state.tracker.foreground(&place(front, front_ours)));
             if front_ours {
                 let focus = keyboard_focus(front);
-                lines.extend(state.tracker.keyboard(&place(focus, root, ours(focus))));
+                lines.extend(state.tracker.keyboard(&place(focus, ours(focus))));
             }
             Some(lines)
         });
@@ -221,11 +219,20 @@ mod win {
         }
     }
 
-    fn place(hwnd: HWND, root: HWND, ours: bool) -> Place {
+    /// Whether `w` is one of the browser's windows or inside one: its top-level window
+    /// belongs to this process.
+    fn in_browser(w: HWND) -> bool {
+        let top = unsafe { GetAncestor(w, GA_ROOT) };
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(top, Some(&mut pid)) };
+        pid == std::process::id()
+    }
+
+    fn place(hwnd: HWND, ours: bool) -> Place {
         if hwnd.is_invalid() {
             return Place::Nothing;
         }
-        if hwnd == root {
+        if ours && unsafe { GetAncestor(hwnd, GA_ROOT) } == hwnd {
             return Place::Shell;
         }
         let (class, exe) = (class_name(hwnd), exe_name(hwnd));

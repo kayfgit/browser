@@ -155,7 +155,8 @@ struct State {
     wire: u64,
     page: crate::tabs::PageState,
     scoped: PageEventProxy,
-    parent: HWND,
+    /// The browser window the page sits in (changes when its tab is detached).
+    parent: Cell<HWND>,
     hwnd: Cell<Option<HWND>>,
     bounds: Cell<RectPx>,
     visible: Cell<bool>,
@@ -203,7 +204,7 @@ impl State {
                 GWL_STYLE,
                 (WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS).0 as isize,
             );
-            let _ = SetParent(hwnd, Some(self.parent));
+            let _ = SetParent(hwnd, Some(self.parent.get()));
             let _ = SetWindowPos(
                 hwnd,
                 None,
@@ -251,7 +252,7 @@ pub(crate) fn open(
         wire,
         page: page.clone(),
         scoped: PageEventProxy::new(proxy, id),
-        parent: HWND(parent.hwnd() as *mut _),
+        parent: Cell::new(HWND(parent.hwnd() as *mut _)),
         hwnd: Cell::new(None),
         bounds: Cell::new(bounds),
         visible: Cell::new(false),
@@ -303,9 +304,20 @@ impl EngineView for View {
         self.0.send(Command::Focus)
     }
     fn focus_parent(&self) -> EngineResult {
-        unsafe { SetFocus(Some(self.0.parent)) }
+        unsafe { SetFocus(Some(self.0.parent.get())) }
             .map(|_| ())
             .map_err(|e| e.to_string())
+    }
+    fn reparent(&self, parent: isize) -> EngineResult {
+        // The page's window is our child (`adopt`): hand it to the other browser window.
+        // The helper doesn't care which window that is, so nothing goes over the wire.
+        let parent = HWND(parent as *mut _);
+        self.0.parent.set(parent);
+        if let Some(hwnd) = self.0.hwnd.get() {
+            unsafe { SetParent(hwnd, Some(parent)) }.map_err(|e| e.to_string())?;
+        }
+        self.0.place();
+        Ok(())
     }
     fn evaluate_script(&self, script: &str) -> EngineResult {
         self.0.send(Command::Eval {

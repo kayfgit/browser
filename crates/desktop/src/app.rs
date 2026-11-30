@@ -401,10 +401,14 @@ pub(crate) struct App {
     /// swapped when focus moves to another frame. Redraws, focus and sizing that
     /// follow the keyboard go here.
     pub(crate) window: Rc<Window>,
-    /// The browser's windows (see [`crate::frame`]): one today, more with `:detach`.
+    /// The browser's windows (see [`crate::frame`]): the first, plus any `:detach`ed.
     pub(crate) frames: Vec<crate::frame::Frame>,
     /// Which of `frames` has the keyboard.
     pub(crate) focused: usize,
+    /// The id the next new window gets (see [`Frame::id`](crate::frame::Frame::id)).
+    pub(crate) next_frame_id: u64,
+    /// Windows to create once the current event is done (they need the event loop).
+    pub(crate) frame_requests: Vec<crate::frame::FrameRequest>,
     pub(crate) painter: Painter,
     pub(crate) proxy: EventLoopProxy<UserEvent>,
 

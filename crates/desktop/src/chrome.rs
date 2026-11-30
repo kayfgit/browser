@@ -1470,7 +1470,13 @@ impl App {
                         } else {
                             bar_short_url(url)
                         };
-                        format!("{i}/{n}  {shown}")
+                        // With detached windows, which one this is.
+                        let window = if self.frames.len() > 1 {
+                            format!("win {}  ", self.focused + 1)
+                        } else {
+                            String::new()
+                        };
+                        format!("{window}{i}/{n}  {shown}")
                     }
                     None => ":open <url>  (or press o)".to_string(),
                 };

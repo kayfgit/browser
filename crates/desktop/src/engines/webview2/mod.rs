@@ -735,6 +735,13 @@ impl EngineView for WebView2View {
     fn set_muted(&self, muted: bool) -> EngineResult {
         audio::set_muted(&self.inner, muted)
     }
+    #[cfg(windows)]
+    fn reparent(&self, parent: isize) -> EngineResult {
+        // wry moves the WebView2 controller to the new parent HWND; the page, its
+        // process and its state carry on untouched.
+        use wry::WebViewExtWindows;
+        self.inner.reparent(parent).map_err(|e| e.to_string())
+    }
     fn trusted_click(&self, x: f64, y: f64) -> EngineResult {
         // A click may follow a link or submit a form cross-site; mark it as wanted so
         // the navigation guard doesn't read it as a forced redirect.

@@ -46,6 +46,7 @@ mod cmdline;
 mod commands;
 mod config;
 mod data;
+mod detach;
 mod devtools;
 mod downloads;
 mod draw;
@@ -265,19 +266,7 @@ fn main() -> Result<()> {
         None
     };
 
-    let mut builder = WindowBuilder::new()
-        .with_title(window_title())
-        .with_decorations(false); // no OS title bar; window control is command-driven
-                                  // A dev (debug) build gets its own icon, so it can't be mistaken for the installed
-                                  // browser in the taskbar or Alt+Tab.
-    #[cfg(windows)]
-    if cfg!(debug_assertions) {
-        use tao::platform::windows::WindowBuilderExtWindows;
-        let icon = tao::window::Icon::from_rgba(dev_icon_rgba(), DEV_ICON, DEV_ICON).ok();
-        builder = builder
-            .with_window_icon(icon.clone())
-            .with_taskbar_icon(icon);
-    }
+    let mut builder = window_builder();
     builder = match restore.as_ref().and_then(|s| s.window.as_ref()) {
         Some(g) => builder
             .with_inner_size(tao::dpi::PhysicalSize::new(g.w, g.h))
@@ -294,7 +283,7 @@ fn main() -> Result<()> {
         droplink::install(hwnd, proxy.clone()).err()
     };
 
-    let frame = frame::Frame::new(window.clone())?;
+    let frame = frame::Frame::new(0, window.clone())?;
 
     let painter = Painter::new(BASE_PX).context("loading font")?;
 
@@ -302,6 +291,8 @@ fn main() -> Result<()> {
         window: window.clone(),
         frames: vec![frame],
         focused: 0,
+        next_frame_id: 1,
+        frame_requests: Vec::new(),
         painter,
         proxy,
         mode: ModeKind::Normal,
@@ -480,16 +471,39 @@ fn main() -> Result<()> {
 
     window.request_redraw();
 
-    event_loop.run(move |event, _, control_flow| events::handle(&mut app, event, control_flow));
+    event_loop.run(move |event, target, control_flow| {
+        events::handle(&mut app, event, target, control_flow)
+    });
 }
 /// The window's title: `browser`, or `browser (dev)` for a debug build, which is what
 /// test runs use, so the two can be told apart in the taskbar and Alt+Tab.
-fn window_title() -> &'static str {
+pub(crate) fn window_title() -> &'static str {
     if cfg!(debug_assertions) {
         "browser (dev)"
     } else {
         "browser"
     }
+}
+
+/// A browser window as every one starts out (the first, and each `:detach`ed one):
+/// titled, borderless, with the dev icon on a debug build. The caller adds the size
+/// and place.
+pub(crate) fn window_builder() -> WindowBuilder {
+    let builder = WindowBuilder::new()
+        .with_title(window_title())
+        // No OS title bar; window control is command-driven.
+        .with_decorations(false);
+    // A dev (debug) build gets its own icon, so it can't be mistaken for the installed
+    // browser in the taskbar or Alt+Tab.
+    #[cfg(windows)]
+    if cfg!(debug_assertions) {
+        use tao::platform::windows::WindowBuilderExtWindows;
+        let icon = tao::window::Icon::from_rgba(dev_icon_rgba(), DEV_ICON, DEV_ICON).ok();
+        return builder
+            .with_window_icon(icon.clone())
+            .with_taskbar_icon(icon);
+    }
+    builder
 }
 
 /// Side of the dev build's icon, in px.

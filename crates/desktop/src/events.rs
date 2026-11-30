@@ -5,14 +5,19 @@
 use std::time::{Duration, Instant};
 
 use tao::event::{ElementState, Event, MouseButton, MouseScrollDelta, StartCause, WindowEvent};
-use tao::event_loop::ControlFlow;
+use tao::event_loop::{ControlFlow, EventLoopWindowTarget};
 
 #[cfg(windows)]
 use crate::engines;
 use crate::{clipboard_set, shellkeys, App, HintAct, ModeKind, UserEvent};
 
-/// Handle one event from the tao event loop.
-pub(crate) fn handle(app: &mut App, event: Event<'_, UserEvent>, control_flow: &mut ControlFlow) {
+/// Handle one event from the tao event loop. `target` makes windows (`:detach`).
+pub(crate) fn handle(
+    app: &mut App,
+    event: Event<'_, UserEvent>,
+    target: &EventLoopWindowTarget<UserEvent>,
+    control_flow: &mut ControlFlow,
+) {
     let event = match event {
         Event::UserEvent(UserEvent::Engine { view, event }) => Event::UserEvent(
             app.route_engine_event(view, *event)
@@ -23,15 +28,29 @@ pub(crate) fn handle(app: &mut App, event: Event<'_, UserEvent>, control_flow: &
     *control_flow = ControlFlow::Wait;
     match event {
         Event::NewEvents(StartCause::ResumeTimeReached { .. }) => on_timer(app),
-        Event::WindowEvent { event, .. } => on_window_event(app, event, control_flow),
+        // An event for another of the browser's windows (`:detach`) goes to it. One
+        // from a window that isn't ours goes on as before.
+        Event::WindowEvent {
+            window_id, event, ..
+        } => match app.frame_of_window(window_id) {
+            Some(k) if k != app.focused || (k != 0 && closes(&event)) => {
+                on_other_window_event(app, k, event, control_flow)
+            }
+            _ => on_window_event(app, event, control_flow),
+        },
         Event::UserEvent(event) => on_user_event(app, event, control_flow),
         Event::LoopDestroyed => app.teardown(),
-        Event::RedrawRequested(_) => {
-            if let Err(e) = app.draw() {
+        Event::RedrawRequested(window_id) => {
+            let k = app.frame_of_window(window_id).unwrap_or(app.focused);
+            if let Err(e) = app.with_frame(k, |app| app.draw()) {
                 crate::journal::log("error", format!("draw error: {e}"));
             }
         }
         _ => {}
+    }
+    // Windows asked for during the event (`:detach`) need the event loop to exist.
+    if !app.frame_requests.is_empty() {
+        app.run_frame_requests(target);
     }
     // A glance lives only while it has focus; close it once this event is done.
     app.settle_glance();
@@ -80,6 +99,8 @@ fn log_state_change(app: &mut App) {
 /// A `WaitUntil` deadline set by [`schedule_wakeup`] passed: blink cursors, advance the
 /// loading sweep, expire status messages, poll focus and the `:res` monitor.
 fn on_timer(app: &mut App) {
+    // With several windows, the keyboard follows whichever the OS has in front.
+    app.follow_foreground();
     // A transient status flash (e.g. a finished background `:ai`) times out.
     app.expire_status_flash();
     app.expire_staged_note();
@@ -142,6 +163,40 @@ fn on_timer(app: &mut App) {
             app.refresh_res();
             app.window.request_redraw();
         }
+    }
+}
+
+/// Whether `event` closes its window.
+fn closes(event: &WindowEvent<'_>) -> bool {
+    matches!(event, WindowEvent::CloseRequested)
+}
+
+/// An event for window `k`: one that isn't the focused window, or a detached window
+/// being closed. The first window closing still quits; a detached one takes its tabs
+/// with it. Focus makes it the focused window (then it's handled like any focus
+/// change); a resize lays it out again. Pointer events wait until it has focus.
+fn on_other_window_event(
+    app: &mut App,
+    k: usize,
+    event: WindowEvent<'_>,
+    control_flow: &mut ControlFlow,
+) {
+    match event {
+        WindowEvent::CloseRequested if k == 0 => on_window_event(app, event, control_flow),
+        WindowEvent::CloseRequested => {
+            crate::journal::log("window", format!("window {} closed", k + 1));
+            app.close_frame(k);
+        }
+        WindowEvent::Focused(true) => {
+            app.focus_frame(k);
+            on_window_event(app, event, control_flow);
+        }
+        WindowEvent::Focused(false) => app.frames[k].has_focus = false,
+        WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+            app.refresh_frame(k);
+            app.frames[k].window.request_redraw();
+        }
+        _ => {}
     }
 }
 
@@ -846,6 +901,17 @@ fn schedule_wakeup(app: &App, control_flow: &mut ControlFlow) {
             // Wake at the resize-mode idle deadline so it can auto-exit.
             *control_flow =
                 ControlFlow::WaitUntil(app.pane_resize_at + crate::app::PANE_RESIZE_TIMEOUT);
+        }
+        // Several windows: check which one the OS has in front a few times a second
+        // (a click on another window's page moves the keyboard there without telling
+        // its shell window; see `follow_foreground`). Never with just one window.
+        if app.frames.len() > 1 {
+            let deadline = Instant::now() + Duration::from_millis(300);
+            let next = match *control_flow {
+                ControlFlow::WaitUntil(t) => t.min(deadline),
+                _ => deadline,
+            };
+            *control_flow = ControlFlow::WaitUntil(next);
         }
         // A page is loading: wake fast enough for the tab strip's progress sweep to
         // read as motion. Merged (not chained onto the mode branches above) because
