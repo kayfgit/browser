@@ -161,6 +161,9 @@ pub(crate) enum UserEvent {
     UpdateCheckDue,
     /// A web pane was clicked (pointerdown): focus the pane under the cursor.
     PaneClick,
+    /// A web pane was Ctrl+dragged: take it out into a window of its own that follows
+    /// the pointer (see `detach.rs`).
+    PaneDrag,
     /// A `:read` extraction finished: render this Document in an engine-free read
     /// tab. `replace` swaps the active read tab's doc in place (link-follow/reload)
     /// instead of opening a new tab. `record` adds a back-stack step for the page

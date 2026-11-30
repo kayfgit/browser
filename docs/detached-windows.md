@@ -78,6 +78,30 @@ or back into its split); built as separate PRs, the refactor first and on its ow
     in a background window, an IE (Trident) page from the helper process, `:attach` back
     to slot 3, Alt+F4 on a detached window, `:newwindow` with a page then `:attach 1`,
     and `:w` with two windows detached.
+- Between steps 2 and 3, at the user's request (kayfgit/browser#118): pulling a tab out
+  of the tab strip detaches it at once into a window that follows the pointer (`Carry`,
+  opened unfocused so the drag keeps its mouse capture; a 16 ms timer backs the mouse
+  events up and polls the button); dragging a window's only tab carries the window; let
+  go over another window's tab strip and the tab goes there (`move_entry_to_frame`;
+  what's under the carried window is found by walking windows below it in screen
+  order, `frame_below`). `windows.drag_detach`.
+- Step 3, single panes: done (branch `feat/detach-panes`).
+  - `:detach` in a split takes just the focused pane (the split closes up); `:detach!`
+    the whole entry. `Origin::pane` (`PaneOrigin`) records the split right above it
+    (`PaneNode::parent_of`: direction, ratio, which side) and a neighbour, by `TabId`.
+  - `:attach` splits it back in beside that neighbour, on the same side at the same ratio
+    (`PaneNode::insert_split_beside`, tested with a round trip); with the neighbour gone,
+    or the pane no longer alone in its window, it comes back as a tab. Approximation: it
+    splits the neighbour's own pane, so if the neighbour's half was itself split, the
+    pane comes back beside that one pane rather than beside the whole half.
+  - Ctrl+drag inside a pane pulls it out the same way as a tab: native panes arm on a
+    Ctrl+press (not on a terminal link) and go after 24 px (`pane_drag_move`); web panes
+    have the page script post `pane-drag` after 24 px (`UserEvent::PaneDrag`), and the
+    carry's timer follows from there since the page holds the mouse. Shift was left
+    alone: Shift+drag in a terminal already means "select despite mouse reporting".
+  - Checked with real input: `:detach` / `:attach` of the right page of a split (the
+    split came back as it was), Ctrl+dragging a web pane and a terminal pane out (their
+    windows followed the pointer), and the terminal kept running.
 
 ## What the user sees
 
