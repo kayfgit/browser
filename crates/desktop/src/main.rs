@@ -368,6 +368,7 @@ fn main() -> Result<()> {
         config: cfg,
         theme: draw::Theme::default(),
         last_focus_gain: Instant::now(),
+        left_passthrough_at: None,
         window_focused: true,
         term_blink_at: Instant::now(),
         visited: visited::Visited::default(),

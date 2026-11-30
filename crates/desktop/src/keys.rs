@@ -30,6 +30,18 @@ impl App {
         {
             return;
         }
+        // Ctrl+S straggler: the `s` of the Ctrl+S that just left passthrough has been
+        // seen arriving a beat later, with Ctrl already forgotten (keyboard focus was
+        // moving from the page back to the shell), and opening scroll hints.
+        if self.mode == ModeKind::Normal
+            && leave_chord_straggler(
+                key.physical_key,
+                self.left_passthrough_at.map(|t| t.elapsed()),
+            )
+        {
+            crate::journal::log("key", "dropped the S of the Ctrl+S that left passthrough");
+            return;
+        }
         // The panic button: Ctrl+Alt+Shift+R resets all customization, in any mode and
         // ahead of every binding. A focused page gets the same through WebView2's
         // accelerator event (see `shellkeys`).
@@ -1357,6 +1369,9 @@ impl App {
     }
 
     pub(crate) fn exit_to_normal(&mut self) {
+        if self.mode == ModeKind::Passthrough {
+            self.left_passthrough_at = Some(std::time::Instant::now());
+        }
         // Leaving a terminal's input (Shift+Esc) enters COPY MODE: flip the engine
         // into Alacritty's own vi mode — a vi cursor over the LIVE colored grid, with
         // grid selection + `selection_to_string` to yank. `i`/`Enter` resumes.
@@ -1565,12 +1580,40 @@ fn key_is_loggable(mode: ModeKind, is_char: bool) -> bool {
     }
 }
 
+/// How long after leaving passthrough an `S` is taken as the tail of the Ctrl+S that
+/// left it. Nobody means a fresh `s` that fast, and the stray one lands within a few ms.
+const LEAVE_STRAGGLER: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// Whether a key arriving in Normal mode is the `S` of the Ctrl+S that left
+/// passthrough `since_leave` ago (`None`: it hasn't been left), rather than a real `s`.
+pub(crate) fn leave_chord_straggler(
+    code: KeyCode,
+    since_leave: Option<std::time::Duration>,
+) -> bool {
+    code == KeyCode::KeyS && since_leave.is_some_and(|d| d < LEAVE_STRAGGLER)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         click_closes_command_bar, complete_from_history, completion_parts, key_is_loggable,
+        leave_chord_straggler,
     };
     use crate::ModeKind;
+
+    #[test]
+    fn the_s_of_the_ctrl_s_that_left_passthrough_is_dropped() {
+        use std::time::Duration;
+        use tao::keyboard::KeyCode;
+        let ms = |n| Some(Duration::from_millis(n));
+        // Right after leaving: the S is a straggler, not scroll hints.
+        assert!(leave_chord_straggler(KeyCode::KeyS, ms(0)));
+        assert!(leave_chord_straggler(KeyCode::KeyS, ms(200)));
+        // Other keys, a later S, or never having left passthrough: real keys.
+        assert!(!leave_chord_straggler(KeyCode::KeyJ, ms(0)));
+        assert!(!leave_chord_straggler(KeyCode::KeyS, ms(400)));
+        assert!(!leave_chord_straggler(KeyCode::KeyS, None));
+    }
 
     #[test]
     fn clicking_outside_the_open_command_bar_closes_it() {

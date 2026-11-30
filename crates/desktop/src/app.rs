@@ -553,6 +553,10 @@ pub(crate) struct App {
     /// When the window last gained focus — used to swallow the stray `Tab` that
     /// Alt+Tab delivers to a focused terminal.
     pub(crate) last_focus_gain: Instant,
+    /// When passthrough was last left, so the `s` of the Ctrl+S that left it can't
+    /// arrive a beat later as a Normal-mode `s` (scroll hints). See
+    /// [`crate::keys::leave_chord_straggler`].
+    pub(crate) left_passthrough_at: Option<Instant>,
     /// Whether the window has the OS focus (a terminal's cursor goes hollow without).
     pub(crate) window_focused: bool,
     /// When the terminal cursor's blink cycle last restarted: typing, output and
