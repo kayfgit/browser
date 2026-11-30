@@ -933,7 +933,7 @@ impl App {
             .flatten()
             .map(|r| format!("= {r}"));
         // Autocomplete ghost: the un-typed tail of the suggestion, drawn dim after
-        // the command text (Tab / Ctrl+Right accepts it).
+        // the command text (Tab, Right at the end of the line, or Ctrl+Right accepts it).
         let cmd_suffix = self
             .command_suggestion()
             .and_then(|s| s.strip_prefix(self.cmdline.text()).map(str::to_string))

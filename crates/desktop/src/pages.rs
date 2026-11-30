@@ -783,7 +783,7 @@ pub(crate) fn commands_markdown() -> String {
         ("Left / Right", "move the caret a character"),
         ("Ctrl+Left / Right", "move the caret a word"),
         ("Home / End", "jump to start / end of line"),
-        ("Tab / Ctrl+Right", "accept the autocomplete suggestion (verb, or :open URL from history); on a fixed-choice argument (:model, :adblock, :clear, :theme, :search, :help, …) Tab / Shift+Tab cycle the choices"),
+        ("Tab / Right / Ctrl+Right", "accept the autocomplete suggestion (Right: with the caret at the end of the line) (verb, or :open URL from history); on a fixed-choice argument (:model, :adblock, :clear, :theme, :search, :help, …) Tab / Shift+Tab cycle the choices"),
         ("Shift+ movement", "extend the selection (with arrows, Ctrl+arrows, Home/End)"),
         ("Ctrl+A", "select the whole line"),
         ("Ctrl+C / Ctrl+X / Ctrl+V", "copy / cut / paste"),

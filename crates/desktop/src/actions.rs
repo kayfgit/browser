@@ -50,6 +50,7 @@ const SETTING_KEYS: &[&str] = &[
     "engines.picker_on_launch",
     "network.parallel_downloads",
     "log.focus",
+    "cmdline.right_fills_suggestion",
     "term.mouse_reporting",
     "term.text_styles",
     "term.cursor_shape",
