@@ -107,6 +107,17 @@ pub(crate) struct Config {
     /// How the browser's own downloads behave (the `[network]` table).
     #[serde(default)]
     pub(crate) network: NetworkConfig,
+    /// What the diagnostic log records beyond the basics (the `[log]` table).
+    #[serde(default)]
+    pub(crate) log: LogConfig,
+}
+
+/// The `[log]` table: optional parts of the diagnostic log (`journal`).
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(crate) struct LogConfig {
+    /// Which app is in front and which window holds the keyboard (`focus_trace`).
+    #[serde(default)]
+    pub(crate) focus: Option<bool>,
 }
 
 /// The `[network]` table: the browser's own downloads (updates, engine packages).
@@ -217,6 +228,11 @@ pub(crate) const SETTINGS: &[Setting] = &[
         desc: "updates and engine downloads are fetched in pieces over 6 connections at once, several times faster where each single connection is slow (off: one connection)",
     },
     Setting {
+        key: "log.focus",
+        default: true,
+        desc: "the diagnostic log records which app is in front and which window holds the keyboard (program names only, never window titles), to track down keys going missing after switching back to the browser",
+    },
+    Setting {
         key: "term.mouse_reporting",
         default: true,
         desc: "terminal programs that read the mouse (htop, lazygit, vim) get clicks, drags and the wheel; Shift+drag still selects",
@@ -308,6 +324,7 @@ impl Config {
             "engines.trident" => self.engines.trident,
             "engines.picker_on_launch" => self.engines.picker_on_launch,
             "network.parallel_downloads" => self.network.parallel_downloads,
+            "log.focus" => self.log.focus,
             "term.mouse_reporting" => self.term.mouse_reporting,
             "term.text_styles" => self.term.text_styles,
             "term.cursor_shape" => self.term.cursor_shape,
@@ -336,6 +353,7 @@ impl Config {
             "engines.trident" => &mut self.engines.trident,
             "engines.picker_on_launch" => &mut self.engines.picker_on_launch,
             "network.parallel_downloads" => &mut self.network.parallel_downloads,
+            "log.focus" => &mut self.log.focus,
             "term.mouse_reporting" => &mut self.term.mouse_reporting,
             "term.text_styles" => &mut self.term.text_styles,
             "term.cursor_shape" => &mut self.term.cursor_shape,

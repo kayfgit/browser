@@ -112,9 +112,13 @@ pub(crate) fn encode(
     event: Event,
     flags: Flags,
 ) -> Option<Vec<u8>> {
-    if event != Event::Press && !flags.event_types {
-        return Some(Vec::new());
-    }
+    // Without flag 2 there are no event types: a release goes unreported, and a
+    // repeat (a held key) is reported exactly like another press.
+    let event = match event {
+        Event::Release if !flags.event_types => return Some(Vec::new()),
+        Event::Repeat if !flags.event_types => Event::Press,
+        e => e,
+    };
     let legacy_ok = |modified: bool| !flags.all_as_escapes && !modified && event != Event::Release;
     let plain = mods.value() == 1;
     let form = match key {
@@ -406,6 +410,30 @@ mod tests {
             enc(&ch("a"), &ch("a"), CTRL, Event::Release, DISAMBIGUATE).unwrap(),
             ""
         );
+    }
+
+    /// Holding a key in vim/Neovim (which ask for flag 1 only) has to keep typing it:
+    /// without flag 2, a repeat is reported exactly like another press.
+    #[test]
+    fn without_event_types_a_repeat_is_another_press() {
+        let r = Event::Repeat;
+        let f = DISAMBIGUATE;
+        // Text keys and plain Backspace/arrows: the legacy bytes, as for a press.
+        assert_eq!(enc(&ch("j"), &ch("j"), NONE, r, f), None);
+        assert_eq!(enc(&Key::Backspace, &Key::Backspace, NONE, r, f), None);
+        assert_eq!(enc(&Key::ArrowDown, &Key::ArrowDown, NONE, r, f), None);
+        // Keys with a code: the press's code, with no event type.
+        assert_eq!(enc(&ch("d"), &ch("d"), CTRL, r, f).unwrap(), "\x1b[100;5u");
+        assert_eq!(
+            enc(&Key::Escape, &Key::Escape, NONE, r, f).unwrap(),
+            "\x1b[27u"
+        );
+        // With every key as an escape code, a held text key repeats its code.
+        let all = Flags {
+            all_as_escapes: true,
+            ..f
+        };
+        assert_eq!(enc(&ch("j"), &ch("j"), NONE, r, all).unwrap(), "\x1b[106u");
     }
 
     #[test]

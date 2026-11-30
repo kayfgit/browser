@@ -347,6 +347,7 @@ the `[tabs]` and `[term]` tables of `config.toml` (`:theme` opens it), and `:ai`
 | `engines.trident` | off | Trident (Internet Explorer 11) can open pages (`:engine install trident` / `remove trident` flip it). |
 | `engines.picker_on_launch` | on | The engine picker opens once on the first launch that has it (`:engine pick` opens it any time). |
 | `network.parallel_downloads` | on | Updates and engine downloads are fetched in pieces over 6 connections at once: several times faster where each single connection is slow (GitHub's file servers often are). Off: one connection. |
+| `log.focus` | on | The diagnostic log notes which app is in front and which window holds the browser's keyboard (program names only, never window titles), to track down keys going missing after switching back to the browser. |
 | `tabs.unload` | on | Tabs off screen for 2 hours (`[tabs] unload_after`) are unloaded, and reload when you go back to them. |
 | `term.mouse_reporting` | on | Terminal programs that use the mouse get clicks, drags and the wheel (`Shift`+drag still selects). |
 | `term.text_styles` | on | Terminals draw bold, italic, dim, underlined and struck-through text. |
@@ -425,7 +426,10 @@ profile), every command, the addresses tabs open and navigate to, every page loa
 load (with the file and the number of tabs), profile switches, mode changes, clicks, the
 browser's own keys, every message, warning and error, update steps, engine failures, and
 crashes: a Rust panic with its backtrace, or a native crash with a minidump (`.dmp`)
-beside the log.
+beside the log. It also notes when the browser comes to the front, which program takes
+the front from it, and which window holds its keyboard (program names and window kinds
+only, never window titles), so keys that go missing after switching back can be traced;
+`:set log.focus off` stops that part.
 
 It never records what you type into pages, terminals, prompts or the command line (the
 finished command is logged when it runs), or the addresses of private tabs.

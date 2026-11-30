@@ -1083,6 +1083,19 @@ impl App {
         self.window.set_focus();
     }
 
+    /// Start or stop the focus trace (see [`crate::focus_trace`]) to match the
+    /// `log.focus` setting.
+    pub(crate) fn apply_focus_trace(&self) {
+        #[cfg(windows)]
+        let root = {
+            use tao::platform::windows::WindowExtWindows;
+            self.window.hwnd()
+        };
+        #[cfg(not(windows))]
+        let root = 0;
+        crate::focus_trace::apply(root, self.config.setting("log.focus"));
+    }
+
     /// Backstop for the click-focus trap (TODO #1). In Normal mode the shell must
     /// own the keyboard, but a click can hand keyboard focus to the webview child
     /// and lock the user out of shell keys (`:` / `Esc` / `hjkl`) until they alt-tab.
