@@ -211,10 +211,17 @@ impl App {
             self.set_status("this is the window's only tab: open another first");
             return;
         }
+        self.request_detach(pane, true);
+    }
+
+    /// Ask for the focused pane (`pane`) or its whole entry to go into a new window, once
+    /// this event is done; `record` makes it an undo step.
+    pub(crate) fn request_detach(&mut self, pane: bool, record: bool) {
         self.frame_requests.push(FrameRequest::Detach {
             at: None,
             carry: false,
             pane,
+            record,
         });
     }
 
@@ -373,6 +380,7 @@ impl App {
                 at: Some(at),
                 carry: true,
                 pane: false,
+                record: true,
             });
         } else {
             let Ok(p) = self.window.outer_position() else {
@@ -418,6 +426,7 @@ impl App {
             at: Some(at),
             carry: true,
             pane: true,
+            record: true,
         });
         self.set_status(
             "let go to leave the window here, or over a tab strip to put the pane there",
@@ -511,8 +520,13 @@ impl App {
     pub(crate) fn run_frame_requests(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
         for request in std::mem::take(&mut self.frame_requests) {
             match request {
-                FrameRequest::Detach { at, carry, pane } => {
-                    if let Err(e) = self.detach_now(target, at, carry, pane) {
+                FrameRequest::Detach {
+                    at,
+                    carry,
+                    pane,
+                    record,
+                } => {
+                    if let Err(e) = self.detach_now(target, at, carry, pane, record) {
                         self.set_error(format!("couldn't detach: {e:#}"));
                     }
                 }
@@ -521,6 +535,7 @@ impl App {
                         self.set_error(format!("couldn't open a window: {e:#}"));
                     }
                 }
+                FrameRequest::Restore => self.restore_frames_now(target),
             }
         }
     }
@@ -564,6 +579,130 @@ impl App {
         Frame::new(id, window)
     }
 
+    /// Reopen the windows a restored session saved ([`App::pending_frames`]): each at its
+    /// old place and size, its strip entries moved over from the first window, and its
+    /// origin pointed at the window it named. The keyboard stays in the first window.
+    fn restore_frames_now(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
+        let plan = std::mem::take(&mut self.pending_frames);
+        if plan.is_empty() {
+            return;
+        }
+        if self.focused != 0 {
+            self.swap_strip(0);
+        }
+        let first = frame::handle_of(&self.window);
+        let mut made: Vec<Option<u64>> = Vec::new();
+        for p in &plan {
+            let (x, y, w, h) = p.geom;
+            let built = crate::window_builder()
+                .with_inner_size(tao::dpi::PhysicalSize::new(w, h))
+                .with_position(tao::dpi::PhysicalPosition::new(x, y))
+                .with_focused(false)
+                .build(target);
+            let window = match built {
+                Ok(window) => Rc::new(window),
+                Err(e) => {
+                    self.set_error(format!("couldn't reopen a window: {e}"));
+                    made.push(None);
+                    continue;
+                }
+            };
+            #[cfg(windows)]
+            {
+                let hwnd = windows::Win32::Foundation::HWND(frame::handle_of(&window) as *mut _);
+                let _ = crate::droplink::install(hwnd, self.proxy.clone());
+            }
+            let id = self.next_frame_id;
+            self.next_frame_id += 1;
+            let Ok(mut frame) = Frame::new(id, window) else {
+                made.push(None);
+                continue;
+            };
+            // Its entries, out of the first window's strip, found by their first tab.
+            let mut entries = Vec::new();
+            for tab_id in &p.entries {
+                let Some(e) = self.entries.iter().position(|t| {
+                    self.tabs
+                        .get(t.first_leaf())
+                        .is_some_and(|tab| tab.id == *tab_id)
+                }) else {
+                    continue;
+                };
+                entries.push(self.entries.remove(e));
+            }
+            let mut tabs = Vec::new();
+            for tree in &entries {
+                tree.leaves(&mut tabs);
+            }
+            let _ = self.move_pages(&tabs, frame::handle_of(&frame.window), first);
+            let active = entries.first().map(PaneNode::first_leaf);
+            frame.strip = Some(Strip {
+                entries,
+                active,
+                pane_focus: Default::default(),
+            });
+            self.frames.push(frame);
+            made.push(Some(id));
+        }
+        // Origins name windows by their place in the saved list; now they have ids.
+        let first_id = self.frames[0].id;
+        for (p, id) in plan.iter().zip(&made) {
+            let Some(k) = id.and_then(|id| self.frames.iter().position(|f| f.id == id)) else {
+                continue;
+            };
+            let home = match p.origin_window {
+                Some(0) => Some(first_id),
+                Some(n) => made.get(n - 1).copied().flatten(),
+                None => None,
+            };
+            self.frames[k].origin = home.map(|frame| Origin {
+                frame,
+                index: p.origin_index,
+                pane: None,
+            });
+        }
+        // The first window's active tab may have moved out with a window.
+        if self
+            .active
+            .is_some_and(|a| !self.entries.iter().any(|t| t.contains_leaf(a)))
+        {
+            self.active = self.entries.first().map(|t| self.pane_focus.target(t));
+        }
+        crate::journal::log(
+            "window",
+            format!(
+                "reopened {} window(s) from the session",
+                made.iter().flatten().count()
+            ),
+        );
+        self.retitle_frames();
+        self.refresh_visibility();
+        for k in 1..self.frames.len() {
+            self.refresh_frame(k);
+            self.frames[k].window.request_redraw();
+        }
+    }
+
+    /// Close every window but the first, without touching tabs (a profile switch is
+    /// about to replace them all): the keyboard goes back to the first window.
+    pub(crate) fn drop_extra_frames(&mut self) {
+        if self.frames.len() < 2 {
+            return;
+        }
+        if self.focused != 0 {
+            self.swap_strip(0);
+        }
+        // Their tabs go back into the first window's strip, so closing them there
+        // closes everything (and nothing is left indexing tabs that are gone).
+        for f in self.frames.iter_mut().skip(1) {
+            if let Some(strip) = f.strip.take() {
+                self.entries.extend(strip.entries);
+            }
+        }
+        self.frames.truncate(1);
+        self.carry = None;
+        self.retitle_frames();
+    }
     fn new_window_now(&mut self, target: &EventLoopWindowTarget<UserEvent>) -> anyhow::Result<()> {
         let mut frame = self.open_frame(target, true)?;
         frame.strip = Some(Strip::default());
@@ -582,8 +721,10 @@ impl App {
         at: Option<(i32, i32)>,
         carry: bool,
         pane: bool,
+        record: bool,
     ) -> anyhow::Result<()> {
         let e = self.active_entry().context("nothing to detach")?;
+        let before = self.layout_now();
         // One pane out of a split: where it sat, so `:attach` can split it back in.
         let pane_origin = if pane {
             let a = self.active.context("no focused pane")?;
@@ -649,6 +790,14 @@ impl App {
         };
         let active = tabs.first().copied().filter(|_| pane_origin.is_some());
         let active = active.unwrap_or_else(|| tree.first_leaf());
+        // An undo step in this window: `u` attaches it back.
+        if record {
+            let moved = crate::layout::WindowMove {
+                tab: self.tabs[active].id,
+                pane: pane_origin.is_some(),
+            };
+            self.record_window_move(crate::layout::ChangeKind::Detach, before, moved);
+        }
         frame.strip = Some(Strip {
             entries: vec![tree],
             active: Some(active),
@@ -747,6 +896,14 @@ impl App {
         let mut entries = std::mem::take(&mut self.entries);
         let active = self.active.take();
         let count = entries.len();
+        // For the undo step: the home window's layout before, and the tab that went home.
+        let before = self.frames[dest]
+            .strip
+            .as_ref()
+            .map(|s| self.layout_of(&s.entries, s.active));
+        let moved_tab = active
+            .or_else(|| entries.first().map(PaneNode::first_leaf))
+            .and_then(|i| self.tabs.get(i).map(|t| t.id));
         let mut index = index;
         let mut placed_pane = false;
         // A pane detached from a split goes back into it, beside the same neighbour,
@@ -787,6 +944,14 @@ impl App {
         }
         self.swap_strip(dest);
         self.remove_frame(me);
+        // An undo step in the window it went back to: `u` detaches it again.
+        if let (Some(before), Some(tab)) = (before, moved_tab) {
+            let moved = crate::layout::WindowMove {
+                tab,
+                pane: placed_pane,
+            };
+            self.record_window_move(crate::layout::ChangeKind::Attach, before, moved);
+        }
         crate::journal::log(
             "window",
             format!(

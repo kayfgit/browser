@@ -65,6 +65,11 @@ pub struct Session {
     /// written before this was tracked.
     #[serde(default)]
     pub window: Option<WindowGeom>,
+    /// The browser's other windows (`:detach`, `:newwindow`), each owning some of the
+    /// `windows` entries. Empty for one window and for older sessions; an older build
+    /// reading a newer file ignores it and reopens every entry in the first window.
+    #[serde(default)]
+    pub frames: Vec<FrameSave>,
     // NOTE: keep this last — TOML requires array-of-tables fields after scalars/tables.
     pub tabs: Vec<SavedTab>,
 }
@@ -77,6 +82,25 @@ pub struct WindowGeom {
     pub y: i32,
     pub w: u32,
     pub h: u32,
+}
+
+/// A browser window other than the first, as `:w` saves it: its placement, which of
+/// `Session::windows` it holds, and (detached) where its tabs came from.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FrameSave {
+    pub x: i32,
+    pub y: i32,
+    pub w: u32,
+    pub h: u32,
+    /// Its tab-strip entries, as positions in `Session::windows`.
+    #[serde(default)]
+    pub entries: Vec<usize>,
+    /// A detached window's origin: the window its tabs came from (0 = the first,
+    /// `n` = `frames[n - 1]`) and their place in its strip.
+    #[serde(default)]
+    pub origin_window: Option<usize>,
+    #[serde(default)]
+    pub origin_index: usize,
 }
 
 /// One saved tab: how it was opened (`open` | `nojs` | `research` | `read` |
@@ -315,6 +339,15 @@ mod tests {
                 w: 1280,
                 h: 800,
             }),
+            frames: vec![FrameSave {
+                x: 900,
+                y: 100,
+                w: 640,
+                h: 480,
+                entries: vec![1],
+                origin_window: Some(0),
+                origin_index: 1,
+            }],
             tabs: vec![
                 SavedTab {
                     provider: default_provider(),
@@ -343,6 +376,16 @@ mod tests {
         assert_eq!(back.tabs[1].kind, "term");
         assert_eq!(back.tabs[1].cwd, "C:\\projects\\browser");
         assert_eq!(back.windows, vec!["R0.5000(0|1)".to_string()]);
+        // An extra window survives the trip, and an older file without one reads as none.
+        assert_eq!(back.frames.len(), 1);
+        assert_eq!(back.frames[0].entries, vec![1]);
+        assert_eq!(back.frames[0].origin_window, Some(0));
+        assert_eq!((back.frames[0].x, back.frames[0].w), (900, 640));
+        let old = text.replace("[[frames]]", "[[unused]]");
+        assert!(toml::from_str::<Session>(&old)
+            .expect("old file")
+            .frames
+            .is_empty());
     }
 
     fn session_with(urls: &[&str]) -> Session {
@@ -360,6 +403,7 @@ mod tests {
             history_at: Vec::new(),
             windows: Vec::new(),
             window: None,
+            frames: Vec::new(),
             tabs: urls
                 .iter()
                 .map(|u| SavedTab {

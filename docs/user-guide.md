@@ -59,8 +59,12 @@ Ctrl+drag inside it (a Ctrl+click without moving is still a click).
 - Closing a window other than the first (Alt+F4) closes its tabs, the same as closing
   them one by one (`Ctrl+Shift+T` reopens them). A detached window also closes by itself when its
   last tab does; a `:newwindow` one stays, like the first.
-- For now, `:w` saves every window's tabs, and they all reopen in the first window;
-  undo (`u` / `Ctrl+R`) waits until the windows are attached again.
+- `:w` saves every window, and the next launch (or switching back to that profile)
+  reopens each where it was, with its tabs, and still knows where a detached one's tabs
+  go back to. A pane detached from a split comes back from a restart as a tab.
+- `u` undoes the last change wherever it happened, switching to that window first:
+  undoing a detach attaches it back, undoing an attach detaches it again, and `Ctrl+R`
+  redoes. A change made in a window that has closed since is skipped.
 - `:set windows.detach off` switches extra windows off.
 
 The tab bar (or the top of the sidebar) has buttons for back `←`, forward `→` and reload

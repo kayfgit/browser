@@ -414,6 +414,8 @@ pub(crate) struct App {
     pub(crate) frame_requests: Vec<crate::frame::FrameRequest>,
     /// A window being carried by its tab, following the pointer (see `detach.rs`).
     pub(crate) carry: Option<crate::frame::Carry>,
+    /// Windows a restored session saved, made on the next event (they need the loop).
+    pub(crate) pending_frames: Vec<crate::frame::PendingFrame>,
     pub(crate) painter: Painter,
     pub(crate) proxy: EventLoopProxy<UserEvent>,
 
@@ -1794,18 +1796,41 @@ impl App {
         // skipped), so `:w` remembers the layout and reopening restores it. The session
         // file keeps calling them `windows`. Every window's entries go in, the first
         // window's first: detached windows reopen as tabs of the first, after its own.
-        let mut entries: Vec<&PaneNode> = Vec::new();
+        // Each other window also notes which of those entries are its own, its
+        // placement and where its tabs came from, so it reopens as a window.
+        let mut windows = Vec::new();
+        let mut frames = Vec::new();
         for (k, frame) in self.frames.iter().enumerate() {
-            if k == self.focused {
-                entries.extend(self.entries.iter());
-            } else if let Some(strip) = &frame.strip {
-                entries.extend(strip.entries.iter());
+            let strip: &[PaneNode] = if k == self.focused {
+                &self.entries
+            } else {
+                frame.strip.as_ref().map_or(&[], |s| s.entries.as_slice())
+            };
+            let mut mine = Vec::new();
+            for tree in strip {
+                if let Some(encoded) = crate::panes::encode_entry(tree, &live_to_saved) {
+                    mine.push(windows.len());
+                    windows.push(encoded);
+                }
             }
+            if k == 0 {
+                continue;
+            }
+            let (Ok(p), size) = (frame.window.outer_position(), frame.window.inner_size()) else {
+                continue;
+            };
+            let origin = frame.origin;
+            frames.push(session::FrameSave {
+                x: p.x,
+                y: p.y,
+                w: size.width,
+                h: size.height,
+                entries: mine,
+                origin_window: origin
+                    .and_then(|o| self.frames.iter().position(|f| f.id == o.frame)),
+                origin_index: origin.map_or(0, |o| o.index),
+            });
         }
-        let windows = entries
-            .into_iter()
-            .filter_map(|tree| crate::panes::encode_entry(tree, &live_to_saved))
-            .collect();
         // Remember the first window's placement (outer position + inner size) so it
         // reopens exactly where it was.
         let first = &self.frames[0].window;
@@ -1835,6 +1860,7 @@ impl App {
             history_at,
             windows,
             window,
+            frames,
             tabs,
         }
     }
@@ -1896,11 +1922,37 @@ impl App {
         // append a window for any tab no tree covered (belt-and-suspenders, and async
         // `read` tabs which restore standalone).
         if !s.windows.is_empty() {
-            let mut rebuilt: Vec<PaneNode> = s
-                .windows
+            // Which rebuilt entry each saved one became (some may not decode), so the
+            // saved windows below find theirs.
+            let mut saved_to_entry = vec![None; s.windows.len()];
+            let mut rebuilt: Vec<PaneNode> = Vec::new();
+            for (pos, enc) in s.windows.iter().enumerate() {
+                if let Some(tree) = crate::panes::decode_entry(enc, &saved_to_live) {
+                    saved_to_entry[pos] = Some(rebuilt.len());
+                    rebuilt.push(tree);
+                }
+            }
+            // The other windows reopen once the event loop can make them; until then
+            // their entries wait in the first window. Each is known by its first tab.
+            self.pending_frames = s
+                .frames
                 .iter()
-                .filter_map(|enc| crate::panes::decode_entry(enc, &saved_to_live))
+                .map(|f| crate::frame::PendingFrame {
+                    geom: (f.x, f.y, f.w, f.h),
+                    entries: f
+                        .entries
+                        .iter()
+                        .filter_map(|&pos| saved_to_entry.get(pos).copied().flatten())
+                        .filter_map(|e| self.tabs.get(rebuilt[e].first_leaf()).map(|t| t.id))
+                        .collect(),
+                    origin_window: f.origin_window,
+                    origin_index: f.origin_index,
+                })
                 .collect();
+            if !self.pending_frames.is_empty() {
+                self.frame_requests
+                    .push(crate::frame::FrameRequest::Restore);
+            }
             let mut covered = vec![false; self.tabs.len()];
             let mut leaves = Vec::new();
             for w in &rebuilt {
