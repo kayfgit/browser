@@ -1389,7 +1389,10 @@ impl App {
 
     /// Record a visited URL for autocomplete and `:history`, stamped now.
     pub(crate) fn record_history(&mut self, url: &str) {
-        self.visited.record(url, now_epoch());
+        if self.config.setting("history.record") {
+            let cap = self.config.number("history.size") as usize;
+            self.visited.record(url, now_epoch(), cap);
+        }
     }
 
     pub(crate) fn resize_window(&self, dw: i32, dh: i32) {

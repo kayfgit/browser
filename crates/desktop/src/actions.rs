@@ -993,6 +993,7 @@ impl App {
             ("ownMenu", "page.context_menu"),
             ("escToPage", "modes.esc_reaches_page"),
             ("dropLinks", "tabs.drop_links"),
+            ("redirectGuard", "adblock.redirect_guard"),
         ]
         .iter()
         .map(|(name, key)| format!("{name}:{}", self.config.setting(key)))
@@ -1004,8 +1005,7 @@ impl App {
     /// Hand the settings that code outside [`App`] reads (the keyboard hook, the
     /// drop target) to it: at launch and whenever a setting changes.
     pub(crate) fn apply_global_settings(&self) {
-        crate::shellkeys::set_esc_reaches_page(self.config.setting("modes.esc_reaches_page"));
-        crate::droplink::set_enabled(self.config.setting("tabs.drop_links"));
+        crate::config::publish(&self.config);
     }
 
     /// Reset ALL customization to defaults and persist the empty config — the safety

@@ -43,9 +43,27 @@ use wry::{
 /// arg string, so we re-include its defaults (mini-menu / PDF UI / SmartScreen off,
 /// plus gesture-free autoplay) and add `Translate,msAutoTranslate` to kill Edge's
 /// "translate this page?" bar.
-pub(crate) const BROWSER_ARGS: &str =
-    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,\
-     Translate,msAutoTranslate --autoplay-policy=no-user-gesture-required";
+///
+/// Worked out once per run, from the settings at the first web view: the arguments must
+/// stay the same for every view, so `privacy.hide_translate_offer` takes effect at the
+/// next launch.
+pub(crate) fn browser_args() -> &'static str {
+    static ARGS: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    ARGS.get_or_init(|| {
+        browser_args_for(crate::config::live().setting("privacy.hide_translate_offer"))
+    })
+}
+
+/// The browser arguments, with or without Edge's translate offer switched off.
+pub(crate) fn browser_args_for(hide_translate: bool) -> &'static str {
+    if hide_translate {
+        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,\
+         Translate,msAutoTranslate --autoplay-policy=no-user-gesture-required"
+    } else {
+        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+         --autoplay-policy=no-user-gesture-required"
+    }
+}
 
 pub(crate) struct BuildOptions<'a> {
     pub source: Source,
@@ -226,7 +244,7 @@ fn build_view(
         .with_devtools(true)
         // Browser process flags — see BROWSER_ARGS. MUST match every other
         // webview (terminal included) or WebView2 creation fails with 0x8007139F.
-        .with_additional_browser_args(BROWSER_ARGS)
+        .with_additional_browser_args(browser_args())
         // The redirect/popup guard (popunder neutering + redirect intent) is injected
         // into EVERY frame (for_main_only = false), not just the top document: scummy
         // sites drive popunders from cross-origin player/ad iframes, which a
@@ -330,7 +348,8 @@ fn build_view(
         // and rewrites the page. Cancel any such navigation and load the original
         // (de-proxied) URL instead, so we always show the real page.
         .with_navigation_handler(move |url| {
-            if is_translate_proxy(&url) {
+            let live = crate::config::live();
+            if is_translate_proxy(&url) && live.setting("privacy.skip_translate_proxy") {
                 if let Some(original) = deproxy_translate(&url) {
                     let _ = nav_proxy.send_event(UserEvent::Navigate(original));
                     return false;
@@ -342,8 +361,8 @@ fn build_view(
             // is the tiny always-on fallback for the beat before the engine compiles.
             // Forced redirects to UNLISTED domains (the cross-site hijack vector) are
             // caught separately by the native intent-gate guard (see `navguard`).
-            // Honours `:ads` live.
-            if adblock_on.load(Ordering::Relaxed) {
+            // Honours `:ads` and `adblock.redirect_guard` live.
+            if adblock_on.load(Ordering::Relaxed) && live.setting("adblock.redirect_guard") {
                 let src = nav_origin.lock().unwrap().clone();
                 if crate::blocklist::blocks_navigation(&blocker, &url, &src)
                     || url_is_ad_host(&url)
@@ -395,6 +414,7 @@ fn build_view(
                 .take()
                 .is_some_and(|(asked, user)| asked == url && user);
             let wanted = !popup_adblock.load(Ordering::Relaxed)
+                || !crate::config::live().setting("adblock.redirect_guard")
                 || popups::wanted_with_adblock(
                     crate::navguard::recent(&popup_intent),
                     features.size.is_some(),
@@ -408,7 +428,8 @@ fn build_view(
             }
             let blank = url.is_empty() || url == "about:blank";
             if features.size.is_some() || blank {
-                if private {
+                // `popups.as_panes` off: such a pop-up keeps its own window.
+                if private || !crate::config::live().setting("popups.as_panes") {
                     return NewWindowResponse::Allow;
                 }
                 return match popup_seed.build(&features) {
@@ -663,7 +684,7 @@ pub(crate) fn keep_alive(parent: &Window) -> Result<Box<dyn EngineView>> {
     // Match the content views' environment options, without touching extensions.
     builder = builder.with_browser_extensions_enabled(true);
     let inner = builder
-        .with_additional_browser_args(BROWSER_ARGS)
+        .with_additional_browser_args(browser_args())
         .with_visible(false)
         .with_focused(false)
         .with_bounds(native_rect(RectPx {
@@ -806,6 +827,21 @@ impl BrowsingData for WebView2View {
         data::clear_site(&self.inner, kind, site, origins, done)
     }
 }
+#[cfg(test)]
+mod args_tests {
+    #[test]
+    fn the_translate_offer_switch_only_changes_the_translate_features() {
+        let hide = super::browser_args_for(true);
+        let show = super::browser_args_for(false);
+        assert!(hide.contains("Translate,msAutoTranslate"));
+        assert!(!show.contains("Translate"));
+        for a in [hide, show] {
+            assert!(a.contains("msSmartScreenProtection"));
+            assert!(a.contains("--autoplay-policy=no-user-gesture-required"));
+        }
+    }
+}
+
 #[cfg(test)]
 mod runtime_tests {
     use super::*;

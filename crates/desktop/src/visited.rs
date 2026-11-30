@@ -4,8 +4,10 @@
 //! <period>` can drop just a time window; `0` means "time unknown" (entries from
 //! sessions written before times were recorded), which only an all-time clear removes.
 
-/// Max visited URLs kept (also the cap persisted in the session).
-const HISTORY_CAP: usize = 300;
+/// The most visited URLs a session can bring back, whatever it says: the top of the
+/// `history.size` setting's range, so a garbled file can't balloon the list. The
+/// setting itself caps the list as pages are visited.
+const HISTORY_MAX: usize = 100_000;
 
 struct Visit {
     url: String,
@@ -24,7 +26,7 @@ impl Visited {
         let mut times = times.into_iter();
         let entries = urls
             .into_iter()
-            .take(HISTORY_CAP)
+            .take(HISTORY_MAX)
             .map(|url| Visit {
                 url,
                 at: times.next().unwrap_or(0),
@@ -41,7 +43,7 @@ impl Visited {
     /// Move `url` to the front, stamped `at`, dropping any older copy and anything
     /// past the cap. Internal `browser://` pages, `view-source:` tabs and empty URLs
     /// aren't recorded.
-    pub(crate) fn record(&mut self, url: &str, at: u64) {
+    pub(crate) fn record(&mut self, url: &str, at: u64, cap: usize) {
         if url.is_empty() || url.starts_with("browser://") || url.starts_with("view-source:") {
             return;
         }
@@ -53,7 +55,7 @@ impl Visited {
                 at,
             },
         );
-        self.entries.truncate(HISTORY_CAP);
+        self.entries.truncate(cap.max(1));
     }
 
     /// Drop everything; returns how many entries were removed.
@@ -182,6 +184,9 @@ mod tests {
         );
     }
 
+    /// The `history.size` default.
+    const CAP: usize = 300;
+
     fn urls(v: &Visited) -> Vec<&str> {
         v.urls().collect()
     }
@@ -189,25 +194,38 @@ mod tests {
     #[test]
     fn record_moves_a_repeat_to_the_front_with_its_new_time() {
         let mut v = Visited::default();
-        v.record("https://a.test/", 1);
-        v.record("https://b.test/", 2);
-        v.record("https://a.test/", 3);
-        v.record("browser://history", 4);
-        v.record("", 5);
+        v.record("https://a.test/", 1, CAP);
+        v.record("https://b.test/", 2, CAP);
+        v.record("https://a.test/", 3, CAP);
+        v.record("browser://history", 4, CAP);
+        v.record("", 5, CAP);
         assert_eq!(urls(&v), ["https://a.test/", "https://b.test/"]);
         assert_eq!(v.to_saved().1, [3, 2]);
     }
 
     #[test]
+    fn a_smaller_history_size_drops_the_oldest() {
+        let mut v = Visited::default();
+        for i in 0..10 {
+            v.record(&format!("https://{i}.test/"), i, CAP);
+        }
+        v.record("https://new.test/", 11, 3);
+        assert_eq!(
+            urls(&v),
+            ["https://new.test/", "https://9.test/", "https://8.test/"]
+        );
+    }
+
+    #[test]
     fn record_keeps_at_most_the_cap() {
         let mut v = Visited::default();
-        for i in 0..HISTORY_CAP + 5 {
-            v.record(&format!("https://{i}.test/"), i as u64);
+        for i in 0..CAP + 5 {
+            v.record(&format!("https://{i}.test/"), i as u64, CAP);
         }
-        assert_eq!(v.len(), HISTORY_CAP);
+        assert_eq!(v.len(), CAP);
         assert_eq!(
             v.urls().next(),
-            Some(format!("https://{}.test/", HISTORY_CAP + 4).as_str())
+            Some(format!("https://{}.test/", CAP + 4).as_str())
         );
     }
 

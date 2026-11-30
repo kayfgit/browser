@@ -13,7 +13,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock, RwLock};
 
 use serde::{Deserialize, Serialize};
 
@@ -128,6 +128,67 @@ pub(crate) struct Config {
     /// What the browser does on web pages for you (the `[page]` table).
     #[serde(default)]
     pub(crate) page: PageConfig,
+    /// Page downloads (the `[downloads]` table).
+    #[serde(default)]
+    pub(crate) downloads: DownloadsConfig,
+    /// Ad blocking's extra guards (the `[adblock]` table; on/off itself is `:ads`).
+    #[serde(default)]
+    pub(crate) adblock: AdblockConfig,
+    /// Privacy (the `[privacy]` table).
+    #[serde(default)]
+    pub(crate) privacy: PrivacyConfig,
+    /// The visited-pages list (the `[history]` table).
+    #[serde(default)]
+    pub(crate) history: HistoryConfig,
+    /// Pop-up windows (the `[popups]` table).
+    #[serde(default)]
+    pub(crate) popups: PopupsConfig,
+}
+
+/// The `[downloads]` table.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(crate) struct DownloadsConfig {
+    /// Every download asks first; off, files save straight away (programs still ask).
+    #[serde(default)]
+    pub(crate) ask: Option<bool>,
+}
+
+/// The `[adblock]` table.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(crate) struct AdblockConfig {
+    /// The redirect and pop-up guard (while ad blocking is on).
+    #[serde(default)]
+    pub(crate) redirect_guard: Option<bool>,
+}
+
+/// The `[privacy]` table.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(crate) struct PrivacyConfig {
+    /// Links through Google's `translate.goog` proxy go to the real site.
+    #[serde(default)]
+    pub(crate) skip_translate_proxy: Option<bool>,
+    /// Edge's "translate this page?" offer is switched off (next launch).
+    #[serde(default)]
+    pub(crate) hide_translate_offer: Option<bool>,
+}
+
+/// The `[history]` table.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(crate) struct HistoryConfig {
+    /// Visited addresses are remembered (autocomplete, `:history`).
+    #[serde(default)]
+    pub(crate) record: Option<bool>,
+    /// How many addresses are remembered.
+    #[serde(default)]
+    pub(crate) size: Option<u32>,
+}
+
+/// The `[popups]` table.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(crate) struct PopupsConfig {
+    /// Pop-ups that must stay tied to their page (sign-in windows) open as a pane.
+    #[serde(default)]
+    pub(crate) as_panes: Option<bool>,
 }
 
 /// The `[ui]` table: the window and its bars.
@@ -173,6 +234,9 @@ pub(crate) struct PageConfig {
     /// The browser's own right-click menu replaces the engine's.
     #[serde(default)]
     pub(crate) context_menu: Option<bool>,
+    /// A site's permission requests are asked in the bar instead of Edge's pop-up.
+    #[serde(default)]
+    pub(crate) permission_prompts: Option<bool>,
 }
 
 /// The `[log]` table: optional parts of the diagnostic log (`journal`).
@@ -378,6 +442,20 @@ settings! {
             "the Esc that leaves Insert reaches the page too, so a search popup tied to the field closes";
         "page.context_menu" (page.context_menu) true,
             "right-clicking a page opens the browser's own menu (copy, open in new tab or glance, copy link); off: the engine's own menu";
+        "page.permission_prompts" (page.permission_prompts) true,
+            "when a site asks for a permission (camera, microphone, location, notifications, …) the bar asks you (y/n); off: Edge's own pop-up asks";
+        "downloads.ask" (downloads.ask) true,
+            "every download asks first in the bar (y saves, n cancels); off: files save straight to the downloads folder, but programs and installers still ask";
+        "adblock.redirect_guard" (adblock.redirect_guard) true,
+            "while ad blocking is on, pop-unders and forced redirects (to known ad and scam sites, or to another site with no click asking for it) are stopped";
+        "privacy.skip_translate_proxy" (privacy.skip_translate_proxy) true,
+            "links routed through Google's translate.goog proxy go to the real site instead";
+        "privacy.hide_translate_offer" (privacy.hide_translate_offer) true,
+            "Edge's \"translate this page?\" offer is switched off (takes effect the next time the browser starts)";
+        "history.record" (history.record) true,
+            "visited addresses are remembered for autocomplete and :history (never for private tabs)";
+        "popups.as_panes" (popups.as_panes) true,
+            "a pop-up that has to stay tied to its page (a sign-in window) opens as a narrow pane beside it; off: as a window of its own";
         "engines.trident" (engines.trident) false,
             "Trident (Internet Explorer 11's engine, for testing old sites) can open pages: :engine trident; also :engine install trident / remove trident";
         "engines.picker_on_launch" (engines.picker_on_launch) true,
@@ -426,7 +504,28 @@ settings! {
             "how long a tab stays off screen before it's unloaded (tabs.unload)";
         "read.width" (read_width) 90 [0, 1000] "characters",
             "how wide read mode's text column is; 0 uses the whole pane (also :readwidth)";
+        "history.size" (history.size) 300 [1, 100000] "addresses",
+            "how many visited addresses are remembered (the oldest go first)";
     }
+}
+
+/// The settings as code outside [`App`](crate::App) sees them: the keyboard hook,
+/// engine callbacks, the drop target. [`publish`]ed at launch and after every change.
+static LIVE: RwLock<Option<Arc<Config>>> = RwLock::new(None);
+
+/// Hand `cfg` to the code that reads [`live`] (at launch and whenever it changes).
+pub(crate) fn publish(cfg: &Config) {
+    if let Ok(mut live) = LIVE.write() {
+        *live = Some(Arc::new(cfg.clone()));
+    }
+}
+
+/// The settings last [`publish`]ed, or the defaults before the first.
+pub(crate) fn live() -> Arc<Config> {
+    LIVE.read()
+        .ok()
+        .and_then(|live| live.clone())
+        .unwrap_or_default()
 }
 
 /// Parse a setting's value as typed: `on`/`off` (and `true`/`false`, `yes`/`no`,
