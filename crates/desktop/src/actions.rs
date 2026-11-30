@@ -49,6 +49,7 @@ const SETTING_KEYS: &[&str] = &[
     "engines.trident",
     "engines.picker_on_launch",
     "network.parallel_downloads",
+    "log.focus",
     "term.mouse_reporting",
     "term.text_styles",
     "term.cursor_shape",
@@ -977,6 +978,7 @@ impl App {
             self.update_tab_hover(Some(self.cursor_pos));
         }
         self.refresh_visibility();
+        self.apply_focus_trace();
         let blink = self.config.setting("term.cursor_blink");
         let kitty = self.config.setting("term.kitty_keyboard");
         for s in self.tabs.iter_mut().filter_map(|t| t.term_mut()) {
@@ -1026,6 +1028,7 @@ impl App {
         self.rebuild_theme();
         self.rebuild_term_style();
         self.refresh_visibility(); // bar height may have changed → reflow content/webviews
+        self.apply_focus_trace();
         self.window.request_redraw();
         "restored default settings".to_string()
     }

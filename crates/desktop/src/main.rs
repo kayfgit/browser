@@ -57,6 +57,7 @@ mod extensions;
 mod external;
 mod favicon;
 mod find;
+mod focus_trace;
 mod freeze;
 mod glance;
 mod hints;
@@ -481,6 +482,9 @@ fn main() -> Result<()> {
             });
         }
     }
+
+    // Trace where the keyboard goes (the `log.focus` setting).
+    app.apply_focus_trace();
 
     window.request_redraw();
 
