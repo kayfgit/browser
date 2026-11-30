@@ -37,9 +37,13 @@ by itself (YouTube's fullscreen button) does hide them while it lasts.
 `:detach` (`Ctrl+W d`) moves the current tab into a browser window of its own (in a
 split, just the focused pane's tab-strip entry, split and all). Nothing reloads: a page
 carries on where it was and a terminal keeps running. Each window is a full browser
-window with its own tabs, splits and bars. You can also drag a tab out of the tab strip
-and let it go outside the window: it detaches into a window of its own, opening where you
-dropped it (the bar says so once you're far enough out; bring it back in to cancel).
+window with its own tabs, splits and bars. You can also drag a tab out of the tab strip:
+the moment it's out past the window's edge it gets a window of its own, which follows the
+pointer while you hold the button (dragging a window's only tab carries the whole window).
+Let go to leave it there, or let go over another browser window's tab strip to put the tab
+there instead, in front of the tab you dropped it on; the bar says which while you drag.
+That's also how a detached tab goes home: carry it back over its window's tab strip, and
+the detached window closes once it's empty.
 `:newwindow` (`:nw`, `Ctrl+W n`) opens an empty one instead.
 
 - Move between windows with Alt+Tab, `:focus 2`, or `Ctrl+W ]` / `Ctrl+W [` (next /
@@ -379,7 +383,7 @@ the `[tabs]` and `[term]` tables of `config.toml` (`:theme` opens it), and `:ai`
 | `engines.trident` | off | Trident (Internet Explorer 11) can open pages (`:engine install trident` / `remove trident` flip it). |
 | `engines.picker_on_launch` | on | The engine picker opens once on the first launch that has it (`:engine pick` opens it any time). |
 | `network.parallel_downloads` | on | Updates and engine downloads are fetched in pieces over 6 connections at once: several times faster where each single connection is slow (GitHub's file servers often are). Off: one connection. |
-| `windows.drag_detach` | on | A tab dragged out of the window and let go detaches into a window of its own, opening where it was dropped. Off: a drag only moves tabs along the strip. |
+| `windows.drag_detach` | on | A tab dragged out of the window detaches at once into a window of its own that follows the pointer; let go over another window's tab strip to put it there. Off: a drag only moves tabs along the strip. |
 | `windows.detach` | on | `:detach` moves a tab into a window of its own and `:newwindow` opens an empty one (see *More than one window*). Off: both explain they're switched off. |
 | `cmdline.right_fills_suggestion` | on | Right arrow at the end of the command line fills in the gray suggestion, like PowerShell and nushell. Off: Right only moves the caret (Tab and Ctrl+Right still accept). |
 | `log.focus` | on | The diagnostic log notes which app is in front and which window holds the browser's keyboard (program names only, never window titles), to track down keys going missing after switching back to the browser. |

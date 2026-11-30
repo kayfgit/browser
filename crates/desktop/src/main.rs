@@ -293,6 +293,7 @@ fn main() -> Result<()> {
         focused: 0,
         next_frame_id: 1,
         frame_requests: Vec::new(),
+        carry: None,
         painter,
         proxy,
         mode: ModeKind::Normal,
