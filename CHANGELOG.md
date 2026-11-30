@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.19.0](https://github.com/kayfgit/browser/compare/v0.18.0...v0.19.0) (2026-11-30)
+
+
+### Features
+
+* :cancel stops downloads and ai answers in progress ([#111](https://github.com/kayfgit/browser/issues/111)) ([17e839f](https://github.com/kayfgit/browser/commit/17e839f7ce7abe12ef449a882b88dfa076382ccd))
+* :detach a single pane out of a split; Ctrl+drag a pane out ([#119](https://github.com/kayfgit/browser/issues/119)) ([1dd1b3d](https://github.com/kayfgit/browser/commit/1dd1b3d15b260542569ce5bd9d89c147b67b1b29))
+* :detach tabs into windows of their own, :attach them back (step 2) ([#116](https://github.com/kayfgit/browser/issues/116)) ([a2aac1f](https://github.com/kayfgit/browser/commit/a2aac1fec40468be7d86cce23623768611b2c0af))
+* :resize and :move take values ([#110](https://github.com/kayfgit/browser/issues/110)) ([3633920](https://github.com/kayfgit/browser/commit/3633920a1a51562d06950fcdd2c39f3f3acf922e))
+* download updates and engines over several connections at once ([#104](https://github.com/kayfgit/browser/issues/104)) ([3bdc8c2](https://github.com/kayfgit/browser/commit/3bdc8c2fd5d7ad93625615ced264218dee165f5a))
+* pull tabs out into their own window, and carry them back to re-dock ([#118](https://github.com/kayfgit/browser/issues/118)) ([6b6e26b](https://github.com/kayfgit/browser/commit/6b6e26b1cc028aa1264d5cc4b27b2e59964dce3f))
+* Right arrow fills in the command bar's gray suggestion ([#113](https://github.com/kayfgit/browser/issues/113)) ([0ac0afa](https://github.com/kayfgit/browser/commit/0ac0afae09fafd9f7629f520a1323dd76e3d6669))
+* sessions reopen detached windows; undo works across windows ([#120](https://github.com/kayfgit/browser/issues/120)) ([7195622](https://github.com/kayfgit/browser/commit/719562286de18e7614eb870ec0c4e7fbc0b63b2a))
+* u undoes the last change, whatever it was; Ctrl+R redoes ([#117](https://github.com/kayfgit/browser/issues/117)) ([673753a](https://github.com/kayfgit/browser/commit/673753ac8509cd09ddc71a4bc58df35177abc029))
+
+
+### Bug Fixes
+
+* :version reads its library versions from Cargo.lock ([#115](https://github.com/kayfgit/browser/issues/115)) ([ebc3915](https://github.com/kayfgit/browser/commit/ebc391536a27875b8155902707c26fe12081b8dd))
+* held keys in vim, and log where the keyboard goes after Alt+Tab ([#108](https://github.com/kayfgit/browser/issues/108)) ([2191fe9](https://github.com/kayfgit/browser/commit/2191fe930095527d7fded77506ac179ab11193bc))
+* leaving passthrough with Ctrl+S no longer opens scroll hints ([#109](https://github.com/kayfgit/browser/issues/109)) ([83231d3](https://github.com/kayfgit/browser/commit/83231d34268c1f00dc5ffbd7c9c80e9affec59bc))
+* update uBlock Origin Lite to 2026.1127.1828 ([#121](https://github.com/kayfgit/browser/issues/121)) ([1fce321](https://github.com/kayfgit/browser/commit/1fce321d8954093657ed0e9e043b5b4f77ee8ecf))
+
 ## [0.18.0](https://github.com/kayfgit/browser/compare/v0.17.0...v0.18.0) (2026-11-29)
 
 **TL;DR**
