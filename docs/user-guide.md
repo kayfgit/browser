@@ -47,10 +47,10 @@ empty one instead.
   from, and the window closes. `:attach 3` sends them into window 3 instead, after its
   tabs; that's also how a `:newwindow` window is merged.
 - Closing a window other than the first (Alt+F4) closes its tabs, the same as closing
-  them one by one (`u` reopens them). A detached window also closes by itself when its
+  them one by one (`Ctrl+Shift+T` reopens them). A detached window also closes by itself when its
   last tab does; a `:newwindow` one stays, like the first.
 - For now, `:w` saves every window's tabs, and they all reopen in the first window;
-  `U` / `R` (layout undo) wait until the windows are attached again.
+  undo (`u` / `Ctrl+R`) waits until the windows are attached again.
 - `:set windows.detach off` switches extra windows off.
 
 The tab bar (or the top of the sidebar) has buttons for back `←`, forward `→` and reload
@@ -84,10 +84,12 @@ The browser is modal, like vim or qutebrowser. The mode decides where your keys 
 - **Normal**: the browser has the keyboard. `j`/`k` scroll, `h`/`l` scroll sideways,
   `Ctrl+D`/`Ctrl+U` move half a page, `gg`/`G` jump to top/bottom, `H`/`L` go
   back/forward, `r` reloads. `n`/`p` switch tabs, `1`–`9` jump to a tab
-  (`Shift+1`–`9` for tabs 11–19), `<`/`>` move the current tab, `x` closes it and
-  `u` (or `Ctrl+Shift+T`) reopens the last closed one where it was, in its place in the
-  tab strip or its split. `U` undoes the last layout change and `R` redoes it (see
-  [Splits](#splits)). `yy` copies the page address.
+  (`Shift+1`–`9` for tabs 11–19), `<`/`>` move the current tab, `x` closes it.
+  `u` undoes the last change, whatever it was: a tab you opened closes again, a tab you
+  closed comes back where it was, a split or move is taken back (see [Splits](#splits));
+  `Ctrl+R` redoes it. `Ctrl+Shift+T` reopens the last closed tab. `yy` copies the page
+  address. Following links and opening pages in the same tab aren't undo steps: `H` goes
+  back.
   Clicking a button, link or menu on a page lets the page keep the keyboard so its
   menu stays usable: arrow keys, Enter, Space and Tab operate it. Any other key hands
   the keyboard back to the browser and still counts, so `:` opens the command bar
@@ -190,10 +192,11 @@ be any tab type.
   the focused pane leaves the split and becomes a tab of its own. `Ctrl+W` then `r` flips
   a split between side by side and stacked.
 - Clicking a pane focuses it. Splits are saved with the session.
-- `U` undoes the last layout change and `R` redoes it (also `:undo` / `:redo`): closing a
-  tab or pane, a split, moving, swapping or breaking out a pane, flipping or resizing a
-  split, moving a tab. Undoing a close reopens the page in the pane it was in (a
-  terminal restarts in its directory). A run of resizes counts as one change.
+- `u` undoes the last change and `Ctrl+R` redoes it (also `:undo` / `:redo`): opening or
+  closing a tab or pane, a split, moving, swapping or breaking out a pane, flipping or
+  resizing a split, moving a tab. Undoing a close reopens the page in the pane it was in (a
+  terminal restarts in its directory); undoing an open closes the tab, and redo opens it
+  again. A run of resizes counts as one change.
 
 Pop-up windows open inside the browser, never as separate windows. A link that opens
 a new window becomes a tab. A pop-up that has to stay connected to its page (Gmail's
@@ -355,7 +358,7 @@ Other protections and toggles:
 - `:mute`, `:css`, `:video` and `:scrollbar` toggle muting, page styles, video players and scrollbars live, without a reload.
 - A tab playing sound shows a speaker at the end of its entry in the tab strip; a muted tab shows it crossed out. `:mutetab` (`:mt`) mutes or unmutes the current tab, and `:mutetab 3` the third one. Muting a split tab mutes every page in it, and a muted tab stays muted when you open another page in it.
 - **Sleeping tabs.** A web tab you haven't had on screen for 5 minutes goes to sleep: its scripts and timers stop and the engine frees what memory it can. Going back to it wakes it exactly as you left it, with no reload. After 2 hours off screen it's unloaded instead: its page process exits (the biggest saving), and it reloads from its address when you go back to it. The page you're looking at never sleeps, even with the browser minimized or behind other windows, and neither does a tab in another pane of a split. Tabs playing sound stay awake, and private tabs only sleep, never unload. The times are `sleep_after` and `unload_after` (minutes) in the `[tabs]` table of `config.toml`.
-- Hovering a tab (in the strip or the sidebar) widens it to show its whole name, with a close button and, for a tab playing sound, a mute button. The close button closes the whole tab, every pane in it; `U` brings it back.
+- Hovering a tab (in the strip or the sidebar) widens it to show its whole name, with a close button and, for a tab playing sound, a mute button. The close button closes the whole tab, every pane in it; `u` brings it back.
 
 **Settings.** Each of these behaviours can be switched off. `:set` lists them with
 their values; `:set tabs.speaker off` switches one off, `:set tabs.speaker default`

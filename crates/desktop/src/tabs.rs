@@ -600,14 +600,27 @@ impl App {
                 }
             }
             _ => {
+                let before = self.layout_now();
                 self.tabs.push(tab);
                 let idx = self.tabs.len() - 1;
                 // A brand-new content tab becomes its own tab-strip entry. The `:ai`
                 // singleton is windowless (it overlays the band), so it never gets one.
-                if self.tabs[idx].ai().is_none() {
+                let content = self.tabs[idx].ai().is_none();
+                if content {
                     self.entries.push(PaneNode::Leaf(idx));
                 }
                 self.active = Some(idx);
+                // Opening a tab is a change `u` takes back (unless this is undo, redo
+                // or a restore bringing an old one back).
+                if content && !self.layout_history.paused {
+                    let id = self.tabs[idx].id;
+                    self.record_layout(
+                        crate::layout::ChangeKind::Open,
+                        before,
+                        vec![id],
+                        Vec::new(),
+                    );
+                }
             }
         }
         self.find_reset();
@@ -677,18 +690,21 @@ impl App {
             return;
         };
         let prev = self.active;
-        // Under its old id, so a later `U` of the same close finds it already back.
+        // Under its old id, so a later `u` of the same close finds it already back.
         let id = if self.tabs.iter().any(|t| t.id == c.id) {
             crate::layout::TabId::new()
         } else {
             c.id
         };
+        // Bringing a closed tab back isn't "opening" one for undo.
+        let paused = std::mem::replace(&mut self.layout_history.paused, true);
         if self.reopen_saved(&c.saved, id) {
             self.put_back_closed(&c, id);
         } else {
             self.active = prev;
             self.refresh_visibility();
         }
+        self.layout_history.paused = paused;
     }
 
     pub(crate) fn build_provider_view(

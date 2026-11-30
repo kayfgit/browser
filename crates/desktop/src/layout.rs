@@ -1,12 +1,15 @@
-//! Undo and redo for layout changes (`U` / `R`, `:undo` / `:redo`): closing a tab or
-//! pane, splitting, moving, swapping or breaking out a pane, flipping a split,
-//! resizing panes, reordering the tab strip. Each change keeps the layout before and
+//! Undo and redo (`u` / `Ctrl+R`, `:undo` / `:redo`): `u` takes back the last change to the
+//! browser's tabs and layout, whatever it was: opening a tab, closing a tab or pane,
+//! splitting, moving, swapping or breaking out a pane, flipping a split, resizing panes,
+//! reordering the tab strip. Each change keeps the layout before and
 //! after it, in [`TabId`]s rather than tab indices (which shift as tabs close), plus
-//! what it opened and closed, so undoing a close reopens the page where it was. `u`
-//! puts a closed tab back the same way, from the layout it closed in ([`ClosedTab`]).
+//! what it opened and closed, so undoing a close reopens the page where it was and
+//! undoing an open closes the tab (redo opens it again, as it was). `Ctrl+Shift+T`
+//! reopens closed tabs from their own stack the same way ([`ClosedTab`]).
 //!
-//! Opening pages isn't a layout change here, and a tab that disappears some other way
-//! (a terminal whose shell exits) simply drops out of the layouts that mention it.
+//! Opening another page IN a tab isn't a change here (`H` goes back), and a tab that
+//! disappears some other way (a terminal whose shell exits) simply drops out of the
+//! layouts that mention it.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -16,7 +19,7 @@ use crate::session::SavedTab;
 use crate::tabs::Tab;
 use crate::{App, ModeKind};
 
-/// How many changes `U` can go back.
+/// How many changes `u` can go back.
 const LIMIT: usize = 50;
 /// Resizes (or strip moves) closer together than this are one change.
 const MERGE_WINDOW: Duration = Duration::from_millis(1500);
@@ -49,6 +52,8 @@ pub(crate) struct Layout {
 /// What a change was: for the status message, and to merge bursts of one kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ChangeKind {
+    /// A new tab (`:open -t`, `O`, an `F` hint, `:te`, `:read`, a help page…).
+    Open,
     Close,
     Split,
     Move,
@@ -61,6 +66,7 @@ pub(crate) enum ChangeKind {
 impl ChangeKind {
     fn label(self) -> &'static str {
         match self {
+            ChangeKind::Open => "opening the tab",
             ChangeKind::Close => "the close",
             ChangeKind::Split => "the split",
             ChangeKind::Move => "the pane move",
@@ -94,8 +100,10 @@ struct Change {
     kind: ChangeKind,
     before: Layout,
     after: Layout,
-    /// Empty panes the change opened (a split's new pane).
+    /// Tabs the change opened: a split's new pane, or a new tab.
     created: Vec<TabId>,
+    /// The tabs of `created` that undoing closed, as redo reopens them.
+    undone_created: Vec<(TabId, Reopen)>,
     /// Tabs the change closed.
     closed: Vec<(TabId, Reopen)>,
     at: Instant,
@@ -105,6 +113,16 @@ struct Change {
 pub(crate) struct LayoutHistory {
     undo: Vec<Change>,
     redo: Vec<Change>,
+    /// Set while tabs come back that aren't new (undo, redo, `Ctrl+Shift+T`, a session
+    /// restore): opening them isn't a change to record.
+    pub(crate) paused: bool,
+}
+
+/// Whether undoing a change of `kind` closes a tab it created that is `blank` (empty)
+/// or not. A new tab always goes; a split's new pane only while it's still empty, since
+/// something opened in it since keeps its own tab.
+fn closes_on_undo(kind: ChangeKind, blank: bool) -> bool {
+    kind == ChangeKind::Open || blank
 }
 
 impl LayoutHistory {
@@ -333,6 +351,7 @@ impl App {
             before,
             after,
             created,
+            undone_created: Vec::new(),
             closed,
             at: Instant::now(),
         });
@@ -385,30 +404,43 @@ impl App {
         self.set_layout(&target);
     }
 
-    /// `U` / `:undo` — undo the last layout change.
+    /// `u` / `:undo` — undo the last change.
     pub(crate) fn undo_layout(&mut self) {
         if self.frames.len() > 1 {
             self.set_status("undo isn't available while a window is detached yet (:attach first)");
             return;
         }
-        let Some(change) = self.layout_history.undo.pop() else {
-            self.set_status("no layout change to undo");
+        let Some(mut change) = self.layout_history.undo.pop() else {
+            self.set_status("nothing to undo");
             return;
         };
+        let paused = std::mem::replace(&mut self.layout_history.paused, true);
         self.reopen_tabs(&change.closed);
-        // A pane the change opened goes again, unless something was opened in it
-        // since: that keeps its own tab.
+        // What the change opened goes again (see `closes_on_undo`), remembered so redo
+        // can bring it back as it was.
+        change.undone_created.clear();
         for id in &change.created {
-            if let Some(i) = self.tabs.iter().position(|t| t.id == *id && t.is_blank()) {
-                self.drop_tab(i);
+            let Some(i) = self.tabs.iter().position(|t| t.id == *id) else {
+                continue;
+            };
+            if !closes_on_undo(change.kind, self.tabs[i].is_blank()) {
+                continue;
             }
+            if let Some(how) = self.reopen_info(i) {
+                change.undone_created.push((*id, how));
+            }
+            if let Some(session) = self.tabs[i].take_term() {
+                session.shutdown();
+            }
+            self.drop_tab(i);
         }
         self.set_layout(&change.before);
-        self.set_status(format!("undid {} — R redoes it", change.kind.label()));
+        self.layout_history.paused = paused;
+        self.set_status(format!("undid {} — Ctrl+R redoes it", change.kind.label()));
         self.layout_history.redo.push(change);
     }
 
-    /// `R` / `:redo` — redo the last undone layout change.
+    /// `Ctrl+R` / `:redo` — redo the last undone change.
     pub(crate) fn redo_layout(&mut self) {
         if self.frames.len() > 1 {
             self.set_status("redo isn't available while a window is detached yet (:attach first)");
@@ -418,12 +450,8 @@ impl App {
             self.set_status("nothing to redo");
             return;
         };
-        let created: Vec<(TabId, Reopen)> = change
-            .created
-            .iter()
-            .map(|id| (*id, Reopen::Blank))
-            .collect();
-        self.reopen_tabs(&created);
+        let paused = std::mem::replace(&mut self.layout_history.paused, true);
+        self.reopen_tabs(&change.undone_created);
         for (id, _) in &change.closed {
             if let Some(i) = self.tabs.iter().position(|t| t.id == *id) {
                 self.record_closed(i);
@@ -434,6 +462,7 @@ impl App {
             }
         }
         self.set_layout(&change.after);
+        self.layout_history.paused = paused;
         self.set_status(format!("redid {}", change.kind.label()));
         self.layout_history.undo.push(change);
     }
@@ -495,6 +524,17 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn undoing_an_open_closes_the_tab_but_a_split_keeps_a_used_pane() {
+        // `u` after opening a tab closes it, whatever it shows by now.
+        assert!(closes_on_undo(ChangeKind::Open, false));
+        assert!(closes_on_undo(ChangeKind::Open, true));
+        // A split's new pane goes only while it's still empty: something opened in it
+        // since keeps its own tab.
+        assert!(closes_on_undo(ChangeKind::Split, true));
+        assert!(!closes_on_undo(ChangeKind::Split, false));
+    }
     use crate::panes::SplitDir;
 
     fn split(a: usize, b: usize) -> PaneNode {
@@ -619,6 +659,7 @@ mod tests {
             before: layout.clone(),
             after: layout,
             created: Vec::new(),
+            undone_created: Vec::new(),
             closed: Vec::new(),
             at: Instant::now(),
         }

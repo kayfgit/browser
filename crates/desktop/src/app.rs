@@ -1838,6 +1838,13 @@ impl App {
     /// (so they may arrive slightly out of order, since fetching is async) and
     /// terminals are reopened fresh.
     pub(crate) fn restore_session(&mut self, s: session::Session) {
+        // The tabs coming back aren't "opened" for `u`.
+        let paused = std::mem::replace(&mut self.layout_history.paused, true);
+        self.restore_session_tabs(s);
+        self.layout_history.paused = paused;
+    }
+
+    fn restore_session_tabs(&mut self, s: session::Session) {
         self.search_template = s.search_template;
         if !s.term_command.is_empty() {
             self.term_command = s.term_command;

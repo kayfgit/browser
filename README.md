@@ -107,8 +107,8 @@ Launch **browser** from the Start Menu, or run `browser <url>` in a terminal.
 | `/` then `n` `N` | find in page |
 | `H` / `L` | back / forward |
 | `n` / `p`, `1`–`9` | next / previous tab, jump to tab |
-| `x` / `u` | close tab / reopen it |
-| `U` / `R` | undo / redo a layout change (close, split, pane move, resize) |
+| `x` / `Ctrl+Shift+T` | close tab / reopen it |
+| `u` / `Ctrl+R` | undo / redo the last change (opening or closing a tab, a split, a pane move, a resize) |
 | `i` | type into a page field (`Esc` to leave) |
 | `Ctrl+V` | passthrough: every key goes to the page (`Ctrl+S` or `Shift+Esc` to leave) |
 | `v` | select text with vim motions, `y` to copy |
