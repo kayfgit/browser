@@ -209,6 +209,9 @@ pub(crate) struct AiState {
     pub(crate) messages: Vec<AiMessage>,
     pub(crate) input: String,
     pub(crate) pending: bool,
+    /// Which turn this is: bumped when a turn starts or is cancelled, and carried by
+    /// its replies, so a reply for a cancelled turn is dropped (`:cancel`).
+    pub(crate) turn: u64,
     /// While `pending`: Groq rate-limited the turn and it resumes after this many
     /// seconds (shown instead of "thinking…"). Cleared by the next reply.
     pub(crate) waiting: Option<u64>,
@@ -237,6 +240,7 @@ impl AiState {
             messages: Vec::new(),
             input: String::new(),
             pending: false,
+            turn: 0,
             waiting: None,
             pending_prompt,
             buf: vim::TextBuffer::new(Vec::new()),
@@ -245,6 +249,24 @@ impl AiState {
             follow: true,
             chat_idx: None,
         }
+    }
+
+    /// `:cancel`: end the turn that's running, if any. Its replies still on the way
+    /// are dropped (they carry the old `turn`), and the chat notes the cancel. True
+    /// if there was a turn to end.
+    pub(crate) fn cancel(&mut self) -> bool {
+        if !self.pending {
+            return false;
+        }
+        self.pending = false;
+        self.waiting = None;
+        self.turn += 1;
+        self.messages.push(AiMessage {
+            role: AiRole::Ai,
+            text: "*(cancelled)*".into(),
+        });
+        self.follow = true;
+        true
     }
 }
 
@@ -1097,7 +1119,7 @@ impl App {
             return;
         }
         let model = self.ai_model.clone();
-        let convo = {
+        let (convo, turn) = {
             let Some(ai) = self.ai_by_id_mut(id) else {
                 return;
             };
@@ -1110,19 +1132,27 @@ impl App {
                 text: prompt,
             });
             ai.pending = true;
+            ai.turn += 1;
             ai.follow = true;
-            build_convo(&ai.messages)
+            (build_convo(&ai.messages), ai.turn)
         };
         // Save the conversation (with the new question) right away, so it survives
         // even if the reply never arrives.
         self.commit_ai(id);
-        self.spawn_ai_round(id, model, convo, 0);
+        self.spawn_ai_round(id, turn, model, convo, 0);
         self.window.request_redraw();
     }
 
     /// Fire one Groq round on a background thread; its result returns as
     /// [`UserEvent::AiReply`] carrying `convo`/`round` so the loop can continue.
-    fn spawn_ai_round(&self, id: u64, model: String, convo: Vec<serde_json::Value>, round: u32) {
+    fn spawn_ai_round(
+        &self,
+        id: u64,
+        turn: u64,
+        model: String,
+        convo: Vec<serde_json::Value>,
+        round: u32,
+    ) {
         let Some(key) = self.groq_key.clone() else {
             return;
         };
@@ -1137,6 +1167,7 @@ impl App {
                         retries += 1;
                         let _ = proxy.send_event(UserEvent::AiWaiting {
                             id,
+                            turn,
                             secs: wait.as_secs_f64().ceil() as u64,
                         });
                         // A little past the stated wait: the window it measures
@@ -1148,6 +1179,7 @@ impl App {
             };
             let _ = proxy.send_event(UserEvent::AiReply {
                 id,
+                turn,
                 convo,
                 round,
                 result,
@@ -1342,12 +1374,15 @@ impl App {
     pub(crate) fn ai_reply(
         &mut self,
         id: u64,
+        turn: u64,
         convo: Vec<serde_json::Value>,
         round: u32,
         result: Result<AiStep, String>,
     ) {
-        if let Some(ai) = self.ai_by_id_mut(id) {
-            ai.waiting = None;
+        match self.ai_by_id_mut(id) {
+            Some(ai) if ai.turn == turn => ai.waiting = None,
+            // A cancelled turn's reply, or its tab is gone: nothing to do with it.
+            _ => return,
         }
         let (calls, assistant_msg) = match result {
             Ok(AiStep::Done(text)) => {
@@ -1421,7 +1456,7 @@ impl App {
         next.push(assistant_msg);
         next.extend(tool_msgs);
         let model = self.ai_model.clone();
-        self.spawn_ai_round(id, model, next, round + 1);
+        self.spawn_ai_round(id, turn, model, next, round + 1);
         self.window.request_redraw();
     }
 
@@ -1465,20 +1500,37 @@ impl App {
 
     /// A round for the AI tab `id` hit Groq's rate limit and will retry in `secs`:
     /// say so in the chat, or on the status bar when the turn runs in the background.
-    pub(crate) fn ai_waiting(&mut self, id: u64, secs: u64) {
+    pub(crate) fn ai_waiting(&mut self, id: u64, turn: u64, secs: u64) {
         let watching = self
             .active
             .and_then(|i| self.tabs.get(i))
             .and_then(|t| t.ai())
             .is_some_and(|a| a.id == id);
-        if let Some(ai) = self.ai_by_id_mut(id) {
-            ai.waiting = Some(secs);
-            ai.follow = true;
+        match self.ai_by_id_mut(id) {
+            Some(ai) if ai.turn == turn => {
+                ai.waiting = Some(secs);
+                ai.follow = true;
+            }
+            _ => return,
         }
         if !watching {
             self.set_status(format!("ai: Groq's rate limit — continuing in {secs}s"));
         }
         self.window.request_redraw();
+    }
+
+    /// `:cancel`'s part for `:ai`: end every turn still running. Returns how many.
+    pub(crate) fn cancel_ai_turns(&mut self) -> usize {
+        let ids: Vec<u64> = self
+            .tabs
+            .iter_mut()
+            .filter_map(|t| t.ai_mut())
+            .filter_map(|ai| ai.cancel().then_some(ai.id))
+            .collect();
+        for &id in &ids {
+            self.commit_ai(id);
+        }
+        ids.len()
     }
 
     /// Mutable access to the AI tab with this id (it may not be the active tab — the
@@ -1581,6 +1633,23 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancel_ends_a_running_turn_and_retires_its_number() {
+        let mut ai = AiState::new(1, None);
+        // Nothing running: nothing to cancel, nothing changes.
+        assert!(!ai.cancel());
+        assert_eq!((ai.turn, ai.messages.len()), (0, 0));
+        ai.pending = true;
+        ai.waiting = Some(5);
+        ai.turn = 3;
+        assert!(ai.cancel());
+        assert!(!ai.pending && ai.waiting.is_none());
+        // Replies still on the way carry turn 3, which no longer matches.
+        assert_eq!(ai.turn, 4);
+        assert_eq!(ai.messages.last().unwrap().text, "*(cancelled)*");
+        assert!(!ai.cancel(), "already over");
+    }
 
     #[test]
     fn the_render_key_follows_everything_the_pane_shows() {

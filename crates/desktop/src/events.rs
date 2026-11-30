@@ -759,11 +759,12 @@ fn on_user_event(app: &mut App, event: UserEvent, control_flow: &mut ControlFlow
         }
         UserEvent::AiReply {
             id,
+            turn,
             convo,
             round,
             result,
-        } => app.ai_reply(id, convo, round, result),
-        UserEvent::AiWaiting { id, secs } => app.ai_waiting(id, secs),
+        } => app.ai_reply(id, turn, convo, round, result),
+        UserEvent::AiWaiting { id, turn, secs } => app.ai_waiting(id, turn, secs),
         UserEvent::PageFullscreen(on) => app.set_page_fullscreen(on),
         // An SPA navigation changed the page URL without a document load: sync the
         // stored URL (and, for real steps, the H/L back stack) + repaint the bar.

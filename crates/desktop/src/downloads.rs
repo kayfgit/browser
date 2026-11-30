@@ -279,6 +279,34 @@ fn size_of(d: &Download) -> String {
 }
 
 /// A file size the way a person reads it: `512 B`, `14.8 KB`, `2.4 MB`, `1.20 GB`.
+/// What `:cancel` stopped: the browser's own download jobs (`"update"`, an engine
+/// id), how many page downloads, how many `:ai` answers.
+pub(crate) fn cancel_summary(own: &[&str], pages: usize, ai: usize) -> String {
+    let plural = |n: usize, one: &str, many: &str| match n {
+        1 => one.to_string(),
+        n => format!("{n} {many}"),
+    };
+    let mut parts: Vec<String> = own
+        .iter()
+        .map(|job| match *job {
+            "update" => "the update download".to_string(),
+            "servo" => "the Servo download".to_string(),
+            other => format!("the {other} download"),
+        })
+        .collect();
+    if pages > 0 {
+        parts.push(plural(pages, "a page download", "page downloads"));
+    }
+    if ai > 0 {
+        parts.push(plural(ai, "the ai answer", "ai answers"));
+    }
+    if parts.is_empty() {
+        "nothing to cancel".into()
+    } else {
+        format!("cancelled {}", parts.join(", "))
+    }
+}
+
 pub(crate) fn fmt_size(bytes: u64) -> String {
     const KB: f64 = 1024.0;
     let b = bytes as f64;
@@ -441,6 +469,21 @@ impl crate::App {
         true
     }
 
+    /// `:cancel`: stop everything in progress — the browser's own downloads (an
+    /// update, an engine), page downloads, and `:ai` answers still coming in.
+    pub(crate) fn cancel_in_progress(&mut self) {
+        let own = crate::progress::cancel_all();
+        let pages: Vec<u64> = self.downloads.running().map(|d| d.id).collect();
+        for &id in &pages {
+            crate::engines::cancel_download(id);
+        }
+        let ai = self.cancel_ai_turns();
+        let summary = cancel_summary(&own, pages.len(), ai);
+        crate::journal::log("cmd", format!(":cancel -> {summary}"));
+        self.set_status(summary);
+        self.window.request_redraw();
+    }
+
     /// `:downloads dir [path]` — show or change where downloads are saved.
     pub(crate) fn set_download_dir(&mut self, arg: &str) {
         let arg = arg.trim();
@@ -474,6 +517,23 @@ fn open_with_shell(path: &Path, reveal: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancel_says_what_it_stopped() {
+        assert_eq!(cancel_summary(&[], 0, 0), "nothing to cancel");
+        assert_eq!(
+            cancel_summary(&["update"], 0, 0),
+            "cancelled the update download"
+        );
+        assert_eq!(
+            cancel_summary(&["servo"], 2, 1),
+            "cancelled the Servo download, 2 page downloads, the ai answer"
+        );
+        assert_eq!(
+            cancel_summary(&[], 1, 2),
+            "cancelled a page download, 2 ai answers"
+        );
+    }
 
     fn ask(d: &mut Downloads, id: u64, name: &str) {
         d.apply(DownloadEvent::Ask {
