@@ -1,7 +1,8 @@
 //! Undo and redo (`u` / `Ctrl+R`, `:undo` / `:redo`): `u` takes back the last change to the
 //! browser's tabs and layout, whatever it was: opening a tab, closing a tab or pane,
 //! splitting, moving, swapping or breaking out a pane, flipping a split, resizing panes,
-//! reordering the tab strip. Each change keeps the layout before and
+//! reordering the tab strip, detaching or attaching a window (`detach.rs`). Each change
+//! remembers the window it happened in, and undo and redo go there first. Each change keeps the layout before and
 //! after it, in [`TabId`]s rather than tab indices (which shift as tabs close), plus
 //! what it opened and closed, so undoing a close reopens the page where it was and
 //! undoing an open closes the tab (redo opens it again, as it was). `Ctrl+Shift+T`
@@ -61,6 +62,10 @@ pub(crate) enum ChangeKind {
     Flip,
     Resize,
     Reorder,
+    /// A tab or pane moved into a window of its own (`:detach`).
+    Detach,
+    /// A detached window's tabs sent back (`:attach`).
+    Attach,
 }
 
 impl ChangeKind {
@@ -74,6 +79,8 @@ impl ChangeKind {
             ChangeKind::Flip => "the flip",
             ChangeKind::Resize => "the resize",
             ChangeKind::Reorder => "the tab move",
+            ChangeKind::Detach => "the detach",
+            ChangeKind::Attach => "the attach",
         }
     }
 }
@@ -96,8 +103,20 @@ pub(crate) struct ClosedTab {
     before: Layout,
 }
 
+/// What a detach or attach moved, so undo and redo can move it back: the tab it was
+/// about, and whether it went alone out of a split (`pane`) or with its whole entry.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct WindowMove {
+    pub(crate) tab: TabId,
+    pub(crate) pane: bool,
+}
+
 struct Change {
     kind: ChangeKind,
+    /// The window it happened in (`Frame::id`): undo and redo go there first.
+    frame: u64,
+    /// For a detach or attach: what moved between windows.
+    moved: Option<WindowMove>,
     before: Layout,
     after: Layout,
     /// Tabs the change opened: a split's new pane, or a new tab.
@@ -346,8 +365,11 @@ impl App {
         if before == after && created.is_empty() && closed.is_empty() {
             return;
         }
+        let frame = self.frames[self.focused].id;
         self.layout_history.push(Change {
             kind,
+            frame,
+            moved: None,
             before,
             after,
             created,
@@ -404,17 +426,95 @@ impl App {
         self.set_layout(&target);
     }
 
-    /// `u` / `:undo` — undo the last change.
-    pub(crate) fn undo_layout(&mut self) {
-        if self.frames.len() > 1 {
-            self.set_status("undo isn't available while a window is detached yet (:attach first)");
+    /// Record a detach or attach (`kind`) that took this window's layout from `before`,
+    /// with what moved, so `u` can move it back. Not while undo or redo is moving it.
+    pub(crate) fn record_window_move(
+        &mut self,
+        kind: ChangeKind,
+        before: Layout,
+        moved: WindowMove,
+    ) {
+        if self.layout_history.paused {
             return;
         }
+        self.record_layout(kind, before, Vec::new(), Vec::new());
+        if let Some(last) = self
+            .layout_history
+            .undo
+            .last_mut()
+            .filter(|c| c.kind == kind)
+        {
+            last.moved = Some(moved);
+        }
+    }
+
+    /// Give the window `change` happened in the keyboard, so undoing or redoing it
+    /// happens in front of you. False (with a note) if that window has closed since.
+    fn go_to_change_window(&mut self, frame: u64, label: &str) -> bool {
+        match self.frames.iter().position(|f| f.id == frame) {
+            Some(k) => {
+                if k != self.focused {
+                    self.focus_frame(k);
+                    self.window.set_focus();
+                }
+                true
+            }
+            None => {
+                self.set_status(format!("{label} was in a window that's closed now"));
+                false
+            }
+        }
+    }
+
+    /// The window other than `frame` that holds tab `tab`, if any.
+    fn window_holding(&self, tab: TabId, not: u64) -> Option<usize> {
+        let index = self.tabs.iter().position(|t| t.id == tab)?;
+        let k = self.frame_of_tab(index);
+        let holds = if k == self.focused {
+            self.entries.iter().any(|t| t.contains_leaf(index))
+        } else {
+            true
+        };
+        (holds && self.frames[k].id != not).then_some(k)
+    }
+
+    /// Undo or redo a detach / attach: the tab goes back into the window it came from
+    /// (`attach_back`) or out into a window of its own again.
+    fn replay_window_move(&mut self, change: &Change, attach_back: bool) {
+        let Some(moved) = change.moved else { return };
+        if attach_back {
+            // The detached window holding it attaches it home (that's this window).
+            let Some(k) = self.window_holding(moved.tab, change.frame) else {
+                return self.set_status("that tab isn't in a window of its own any more");
+            };
+            self.focus_frame(k);
+            self.attach(None);
+        } else if let Some(i) = self.tabs.iter().position(|t| t.id == moved.tab) {
+            if self.entries.iter().any(|t| t.contains_leaf(i)) {
+                self.active = Some(i);
+                self.request_detach(moved.pane, false);
+            }
+        }
+    }
+
+    /// `u` / `:undo` — undo the last change, in the window it happened in.
+    pub(crate) fn undo_layout(&mut self) {
         let Some(mut change) = self.layout_history.undo.pop() else {
             self.set_status("nothing to undo");
             return;
         };
+        if !self.go_to_change_window(change.frame, change.kind.label()) {
+            return;
+        }
         let paused = std::mem::replace(&mut self.layout_history.paused, true);
+        if change.moved.is_some() {
+            // Undoing a detach attaches it back; undoing an attach detaches it again.
+            self.replay_window_move(&change, change.kind == ChangeKind::Detach);
+            self.layout_history.paused = paused;
+            self.set_status(format!("undid {} — Ctrl+R redoes it", change.kind.label()));
+            self.layout_history.redo.push(change);
+            return;
+        }
         self.reopen_tabs(&change.closed);
         // What the change opened goes again (see `closes_on_undo`), remembered so redo
         // can bring it back as it was.
@@ -440,17 +540,23 @@ impl App {
         self.layout_history.redo.push(change);
     }
 
-    /// `Ctrl+R` / `:redo` — redo the last undone change.
+    /// `Ctrl+R` / `:redo` — redo the last undone change, in the window it happened in.
     pub(crate) fn redo_layout(&mut self) {
-        if self.frames.len() > 1 {
-            self.set_status("redo isn't available while a window is detached yet (:attach first)");
-            return;
-        }
         let Some(change) = self.layout_history.redo.pop() else {
             self.set_status("nothing to redo");
             return;
         };
+        if !self.go_to_change_window(change.frame, change.kind.label()) {
+            return;
+        }
         let paused = std::mem::replace(&mut self.layout_history.paused, true);
+        if change.moved.is_some() {
+            self.replay_window_move(&change, change.kind == ChangeKind::Attach);
+            self.layout_history.paused = paused;
+            self.set_status(format!("redid {}", change.kind.label()));
+            self.layout_history.undo.push(change);
+            return;
+        }
         self.reopen_tabs(&change.undone_created);
         for (id, _) in &change.closed {
             if let Some(i) = self.tabs.iter().position(|t| t.id == *id) {
@@ -498,9 +604,16 @@ impl App {
     /// Arrange the tabs as `target` says. Panes whose tab is gone are dropped, and a
     /// tab it doesn't mention keeps an entry of its own.
     fn set_layout(&mut self, target: &Layout) {
-        let (mut entries, active) = from_layout(target, &self.tab_ids());
-        // Tabs in other windows are already placed (there).
-        let mut placed = self.tabs_in_other_frames();
+        let (entries, active) = from_layout(target, &self.tab_ids());
+        // Tabs in other windows stay there: a layout recorded before one moved must not
+        // pull it into this window too.
+        let elsewhere = self.tabs_in_other_frames();
+        let mut entries: Vec<PaneNode> = entries
+            .iter()
+            .filter_map(|t| map_leaves(t, &mut |i| (!elsewhere.contains(&i)).then_some(i)))
+            .collect();
+        let active = active.filter(|a| !elsewhere.contains(a));
+        let mut placed = elsewhere;
         for tree in &entries {
             tree.leaves(&mut placed);
         }
@@ -656,6 +769,8 @@ mod tests {
         };
         Change {
             kind,
+            frame: 0,
+            moved: None,
             before: layout.clone(),
             after: layout,
             created: Vec::new(),

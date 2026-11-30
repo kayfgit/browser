@@ -294,6 +294,7 @@ fn main() -> Result<()> {
         next_frame_id: 1,
         frame_requests: Vec::new(),
         carry: None,
+        pending_frames: Vec::new(),
         painter,
         proxy,
         mode: ModeKind::Normal,

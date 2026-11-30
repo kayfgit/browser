@@ -139,13 +139,29 @@ pub(crate) enum FrameRequest {
     /// strip entry into a new window, with its top-left near `at` (screen px) if given.
     /// `carry`: the window follows the pointer until it's let go (`App::carry`).
     /// `pane`: in a split, only the focused pane goes (the split closes up).
+    /// `record`: an undo step (not when redo is the one detaching).
     Detach {
         at: Option<(i32, i32)>,
         carry: bool,
         pane: bool,
+        record: bool,
     },
     /// `:newwindow`: open an empty window.
     New,
+    /// Reopen the windows a restored session saved (`App::pending_frames`).
+    Restore,
+}
+
+/// A window a restored session saved, to reopen once the event loop can make it: its
+/// placement, its strip entries (by the tab each one starts with; they're in the first
+/// window until then) and where its tabs came from (0 = the first window, `n` = the
+/// `n`-th of these).
+#[derive(Clone, Debug)]
+pub(crate) struct PendingFrame {
+    pub(crate) geom: (i32, i32, u32, u32),
+    pub(crate) entries: Vec<crate::layout::TabId>,
+    pub(crate) origin_window: Option<usize>,
+    pub(crate) origin_index: usize,
 }
 
 /// A window being carried by one of its tabs (pulled out of a tab strip, button still

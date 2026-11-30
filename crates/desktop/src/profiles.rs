@@ -314,6 +314,8 @@ impl App {
     /// in a session), and it may be the very thing driving the switch — dropping it
     /// mid-turn would throw away the conversation that asked for it.
     pub(crate) fn close_everything(&mut self) {
+        // Other windows go first: their strips index the tabs about to be dropped.
+        self.drop_extra_frames();
         // Read this BEFORE the tabs move: indices shift as the others are dropped.
         let was_on_ai = self.active_is_ai();
         for tab in &mut self.tabs {

@@ -103,7 +103,30 @@ or back into its split); built as separate PRs, the refactor first and on its ow
     split came back as it was), Ctrl+dragging a web pane and a terminal pane out (their
     windows followed the pointer), and the terminal kept running.
 
+- Step 4, sessions and undo: done (branch `feat/windows-sessions-undo`).
+  - `Session::frames` (`FrameSave`): each other window's placement, which `windows`
+    entries are its own, and its origin (window index + slot). `windows` still lists
+    every entry, first window first, so an older build reopens them all in window 1.
+    Restoring puts everything in window 1 as before, then on the first event
+    (`FrameRequest::Restore`, `App::pending_frames`) reopens each window at its old place,
+    unfocused, and moves its entries over by their first tab's `TabId`. A profile switch
+    closes the other windows first (`drop_extra_frames`). Not saved: a detached pane's
+    split position (`PaneOrigin`), so after a restart it attaches back as a tab.
+  - Undo: every `Change` records its window (`frame`); `u` / `Ctrl+R` give that window
+    the keyboard first, or skip the change with a note if it closed. Detach and attach are
+    changes too (`ChangeKind::Detach` / `Attach` with a `WindowMove`): undoing a detach
+    attaches the window holding that tab back, undoing an attach detaches the tab again
+    (`request_detach` with `record: false` so redo doesn't wipe the redo list).
+    `set_layout` drops any leaf whose tab now lives in another window, so an old layout
+    can't put one tab in two windows. Moving a tab by dropping it on another window's
+    strip isn't an undo step yet.
+  - Checked with real input: `:detach` → `u` (attached back) → `Ctrl+R` (detached again);
+    a tab opened in window 2, then `u` from window 1 jumped to window 2 and closed it;
+    `:w` with window 2 open, relaunch: window 2 reopened at the same place with its tab,
+    and `:attach` sent it back to slot 3.
+
 ## What the user sees
+
 
 - **Detach.** On a lone tab, `:detach` (or `Ctrl+W d`) moves that tab into a new window.
   On a pane inside a split, it moves just that pane, and the split closes up around the
