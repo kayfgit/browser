@@ -1135,9 +1135,33 @@ pub(crate) fn settings_lines(config: &crate::config::Config, filter: &str) -> Ve
             "  *changed*"
         };
         out.push(format!("  {key} = {value}   ({default}){changed}"));
-        out.push(format!("      {desc}"));
+        out.extend(
+            wrap_words(&desc, 84)
+                .into_iter()
+                .map(|l| format!("      {l}")),
+        );
     }
     out
+}
+
+/// `text` broken into lines of at most `width` characters, at spaces (a longer word
+/// gets a line of its own).
+fn wrap_words(text: &str, width: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for word in text.split_whitespace() {
+        if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > width {
+            lines.push(std::mem::take(&mut line));
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    lines
 }
 
 #[cfg(test)]
@@ -1353,5 +1377,19 @@ mod tests {
         );
         assert!(tabs.contains("tabs.sleep_after = 10") && tabs.contains("*changed*"));
         assert!(!tabs.contains("term.ime"));
+        // Descriptions wrap, so the page reads without scrolling sideways.
+        assert!(settings_lines(&c, "")
+            .iter()
+            .all(|l| l.chars().count() <= 100));
+    }
+
+    #[test]
+    fn words_wrap_at_spaces() {
+        assert_eq!(wrap_words("one two three", 7), ["one two", "three"]);
+        assert_eq!(
+            wrap_words("averyveryverylongword x", 5),
+            ["averyveryverylongword", "x"]
+        );
+        assert!(wrap_words("", 10).is_empty());
     }
 }

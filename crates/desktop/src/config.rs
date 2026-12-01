@@ -37,12 +37,12 @@ pub(crate) struct Config {
     pub(crate) bangs: browser_core::BangOverrides,
     /// Chrome appearance overrides (bar height + colours). Resolved into the live
     /// [`Theme`](crate::draw::Theme) by [`rebuild_theme`](crate::App::rebuild_theme).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub(crate) theme: ThemeConfig,
     /// `:te` terminal appearance overrides (font + colours). Resolved into the live
     /// [`TermStyle`](crate::pty_term::TermStyle) / terminal painter by
     /// [`rebuild_term_style`](crate::App::rebuild_term_style).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub(crate) term: TermConfig,
     /// The active profile's display name (`:profile work`), or `None` for the unnamed
     /// default session. Decides which session file `:w` writes and the next launch
@@ -99,69 +99,69 @@ pub(crate) struct Config {
     pub(crate) read_width: Option<u32>,
     /// The tab strip's optional behaviours (the `[tabs]` table). Each is one of the
     /// [`SETTINGS`], flipped with `:set` or by `:ai`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub(crate) tabs: TabsConfig,
     /// Which optional engines are switched on (the `[engines]` table).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub(crate) engines: EnginesConfig,
     /// How the browser's own downloads behave (the `[network]` table).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub(crate) network: NetworkConfig,
     /// How the command bar behaves (the `[cmdline]` table).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub(crate) cmdline: CmdlineConfig,
     /// Detached windows (the `[windows]` table).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub(crate) windows: WindowsConfig,
     /// What the diagnostic log records beyond the basics (the `[log]` table).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub(crate) log: LogConfig,
     /// The window and its bars (the `[ui]` table).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub(crate) ui: UiConfig,
     /// Glance (the `[glance]` table; `glance_clicks` above predates it).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub(crate) glance: GlanceConfig,
     /// How the modes hand the keyboard between the browser and pages (`[modes]`).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub(crate) modes: ModesConfig,
     /// What the browser does on web pages for you (the `[page]` table).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub(crate) page: PageConfig,
     /// Page downloads (the `[downloads]` table).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub(crate) downloads: DownloadsConfig,
     /// Ad blocking's extra guards (the `[adblock]` table; on/off itself is `:ads`).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub(crate) adblock: AdblockConfig,
     /// Privacy (the `[privacy]` table).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub(crate) privacy: PrivacyConfig,
     /// The visited-pages list (the `[history]` table).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub(crate) history: HistoryConfig,
     /// Pop-up windows (the `[popups]` table).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub(crate) popups: PopupsConfig,
     /// Saving and restoring the open tabs (the `[session]` table).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub(crate) session: SessionConfig,
     /// The `:ai` assistant (the `[ai]` table).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub(crate) ai: AiConfig,
     /// Updates (the `[updates]` table).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub(crate) updates: UpdatesConfig,
     /// Two-key commands (the `[keys]` table).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub(crate) keys: KeysConfig,
     /// Undo (the `[undo]` table).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub(crate) undo: UndoConfig,
 }
 
 /// The `[downloads]` table.
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct DownloadsConfig {
     /// Every download asks first; off, files save straight away (programs still ask).
     #[serde(default)]
@@ -169,7 +169,7 @@ pub(crate) struct DownloadsConfig {
 }
 
 /// The `[adblock]` table.
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct AdblockConfig {
     /// The redirect and pop-up guard (while ad blocking is on).
     #[serde(default)]
@@ -177,7 +177,7 @@ pub(crate) struct AdblockConfig {
 }
 
 /// The `[privacy]` table.
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct PrivacyConfig {
     /// Links through Google's `translate.goog` proxy go to the real site.
     #[serde(default)]
@@ -188,7 +188,7 @@ pub(crate) struct PrivacyConfig {
 }
 
 /// The `[history]` table.
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct HistoryConfig {
     /// Visited addresses are remembered (autocomplete, `:history`).
     #[serde(default)]
@@ -199,7 +199,7 @@ pub(crate) struct HistoryConfig {
 }
 
 /// The `[popups]` table.
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct PopupsConfig {
     /// Pop-ups that must stay tied to their page (sign-in windows) open as a pane.
     #[serde(default)]
@@ -207,7 +207,7 @@ pub(crate) struct PopupsConfig {
 }
 
 /// The `[ui]` table: the window and its bars.
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct UiConfig {
     /// A page going fullscreen (a video's fullscreen button) fullscreens the window.
     #[serde(default)]
@@ -230,7 +230,7 @@ pub(crate) struct UiConfig {
 }
 
 /// The `[keys]` table: how long a key that starts a two-key command waits.
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct KeysConfig {
     /// `Ctrl+W` (splits and windows).
     #[serde(default)]
@@ -244,7 +244,7 @@ pub(crate) struct KeysConfig {
 }
 
 /// The `[undo]` table.
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct UndoConfig {
     /// How many changes `u` can take back.
     #[serde(default)]
@@ -252,7 +252,7 @@ pub(crate) struct UndoConfig {
 }
 
 /// The `[glance]` table.
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct GlanceConfig {
     /// Glance can open at all: `q` hints, the right-click entry, `:glance <url>`.
     #[serde(default)]
@@ -260,7 +260,7 @@ pub(crate) struct GlanceConfig {
 }
 
 /// The `[modes]` table: how keys move between the browser and the page.
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct ModesConfig {
     /// Clicking or hinting a text field enters Insert.
     #[serde(default)]
@@ -278,7 +278,7 @@ pub(crate) struct ModesConfig {
 }
 
 /// The `[page]` table: things the browser does on web pages.
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct PageConfig {
     /// The browser's own right-click menu replaces the engine's.
     #[serde(default)]
@@ -288,8 +288,14 @@ pub(crate) struct PageConfig {
     pub(crate) permission_prompts: Option<bool>,
 }
 
+/// Whether a settings table holds nothing (every field unset), so `config.toml` can
+/// leave it out instead of writing an empty `[table]` header.
+fn is_unset<T: Default + PartialEq>(table: &T) -> bool {
+    *table == T::default()
+}
+
 /// The `[log]` table: optional parts of the diagnostic log (`journal`).
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct LogConfig {
     /// Which app is in front and which window holds the keyboard (`focus_trace`).
     #[serde(default)]
@@ -306,7 +312,7 @@ pub(crate) struct LogConfig {
 }
 
 /// The `[ai]` table: the `:ai` assistant.
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct AiConfig {
     /// A rate-limited request waits the time Groq asks and carries on by itself.
     #[serde(default)]
@@ -323,7 +329,7 @@ pub(crate) struct AiConfig {
 }
 
 /// The `[updates]` table (how updates install is `update_mode`, `:update`).
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct UpdatesConfig {
     /// The first launch after an update says so and points at `:news`.
     #[serde(default)]
@@ -334,7 +340,7 @@ pub(crate) struct UpdatesConfig {
 }
 
 /// The `[windows]` table: detached windows (`:detach`).
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct WindowsConfig {
     /// `:detach` can move a tab into a window of its own.
     #[serde(default)]
@@ -345,7 +351,7 @@ pub(crate) struct WindowsConfig {
 }
 
 /// The `[cmdline]` table: the command bar.
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct CmdlineConfig {
     /// Right arrow at the end of the line fills in the gray suggestion.
     #[serde(default)]
@@ -371,7 +377,7 @@ pub(crate) struct CmdlineConfig {
 }
 
 /// The `[session]` table: saving and restoring the open tabs.
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct SessionConfig {
     /// A launch reopens the tabs last saved with `:w`.
     #[serde(default)]
@@ -382,7 +388,7 @@ pub(crate) struct SessionConfig {
 }
 
 /// The `[network]` table: the browser's own downloads (updates, engine packages).
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct NetworkConfig {
     /// Downloads are fetched in pieces over several connections at once.
     #[serde(default)]
@@ -394,7 +400,7 @@ pub(crate) struct NetworkConfig {
 
 /// The `[engines]` table. Servo is installed by downloading it (`:engine install
 /// servo`), not by a setting; Trident ships with Windows, so it's a switch.
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct EnginesConfig {
     /// Trident (Internet Explorer 11) can open pages.
     #[serde(default)]
@@ -408,7 +414,7 @@ pub(crate) struct EnginesConfig {
 }
 
 /// The `[tabs]` table. Unset fields take their [`SETTINGS`] default (all on).
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct TabsConfig {
     /// Restored tabs load only when first shown; off loads them all at launch.
     #[serde(default)]
@@ -888,6 +894,22 @@ mod settings_tests {
     }
 
     #[test]
+    fn empty_tables_stay_out_of_config_toml() {
+        let mut c = Config::default();
+        let empty = toml::to_string(&c).unwrap();
+        for table in ["[ui]", "[tabs]", "[term]", "[modes]", "[keys]", "[undo]"] {
+            assert!(!empty.contains(table), "{empty}");
+        }
+        c.set_number("term.scrollback", Some(9000)).unwrap();
+        let text = toml::to_string(&c).unwrap();
+        assert!(
+            text.contains("[term]") && text.contains("scrollback = 9000"),
+            "{text}"
+        );
+        assert!(!text.contains("[ui]") && !text.contains("[tabs]"), "{text}");
+    }
+
+    #[test]
     fn switches_parse_like_people_type_them() {
         assert_eq!(parse_switch("ON"), Ok(Some(true)));
         assert_eq!(parse_switch("off"), Ok(Some(false)));
@@ -1033,7 +1055,7 @@ impl Config {
 /// default. Colours are stored exactly as given (a name like `green` or a hex like
 /// `#0a2a0a`) and resolved (validated) at apply time, so a future colour name doesn't
 /// invalidate an old file.
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct ThemeConfig {
     /// Command/status bar height as a percent of the default (100 = default, 125 = 25%
     /// taller). Clamped to a sane range on apply.
@@ -1085,7 +1107,7 @@ pub(crate) fn default_buttons() -> Vec<Button> {
 /// optional (unset keeps the built-in default) and stored as given — the font name and
 /// colours are resolved/validated at apply time, never at load time, so a font that was
 /// uninstalled or a stale scheme name degrades gracefully instead of breaking startup.
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct TermConfig {
     /// Terminal font: an installed font's name (matched against the system/user font
     /// directories) or an explicit .ttf/.otf path. Unset = the UI's monospace font.
