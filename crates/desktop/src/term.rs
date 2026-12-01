@@ -198,7 +198,7 @@ pub(crate) struct TermSession {
 /// What a terminal off screen has to tell you (see [`TermSession::activity`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Activity {
-    /// A command that ran at least [`NOTIFY_AFTER`] finished, with its exit code when
+    /// A command that ran at least `term.notify_after` seconds finished, with its exit code when
     /// the shell reports one.
     Done(Option<i32>),
     /// A program rang the bell.

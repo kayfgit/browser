@@ -8,7 +8,7 @@
 //! how it ended ([`Transfers::done`]): `✓ Servo installed` or `✗ …` stays in the same
 //! place for [`RESULT_SHOWN`], long enough to see after a long download.
 //!
-//! [`download`] splits a file into 2 MB pieces fetched over [`CONNECTIONS`]
+//! [`download`] splits a file into 2 MB pieces fetched over `network.connections`
 //! connections at once when the server can send parts (`network.parallel_downloads`).
 //! GitHub's release files are held to ~150–250 KB/s per connection on some routes, so
 //! six connections are ~5× faster (Servo: 68 s instead of 363 s). The pieces only
@@ -143,7 +143,7 @@ const TRIES: usize = 3;
 /// Larger files aren't split (the whole file is held in memory).
 const SPLIT_LIMIT: u64 = 1024 * 1024 * 1024;
 
-/// How many connections the browser's own downloads use: [`CONNECTIONS`], or one
+/// How many connections the browser's own downloads use: `network.connections`, or one
 /// with `network.parallel_downloads` off.
 pub(crate) fn connections(config: &crate::config::Config) -> usize {
     if config.setting("network.parallel_downloads") {
