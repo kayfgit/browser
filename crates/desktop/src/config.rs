@@ -143,6 +143,9 @@ pub(crate) struct Config {
     /// Pop-up windows (the `[popups]` table).
     #[serde(default)]
     pub(crate) popups: PopupsConfig,
+    /// Saving and restoring the open tabs (the `[session]` table).
+    #[serde(default)]
+    pub(crate) session: SessionConfig,
 }
 
 /// The `[downloads]` table.
@@ -264,6 +267,32 @@ pub(crate) struct CmdlineConfig {
     /// Right arrow at the end of the line fills in the gray suggestion.
     #[serde(default)]
     pub(crate) right_fills_suggestion: Option<bool>,
+    /// A gray suggestion completes what you type.
+    #[serde(default)]
+    pub(crate) suggestions: Option<bool>,
+    /// Addresses from your history are suggested after `:open` and friends.
+    #[serde(default)]
+    pub(crate) history_suggestions: Option<bool>,
+    /// An arithmetic expression shows its result as you type.
+    #[serde(default)]
+    pub(crate) math: Option<bool>,
+    /// `!key` in a search jumps to that site's search.
+    #[serde(default)]
+    pub(crate) bangs: Option<bool>,
+    /// Vim's `:q`, `:q!`, `:wq` and `:x` don't quit the browser.
+    #[serde(default)]
+    pub(crate) vim_quit_guard: Option<bool>,
+}
+
+/// The `[session]` table: saving and restoring the open tabs.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(crate) struct SessionConfig {
+    /// A launch reopens the tabs last saved with `:w`.
+    #[serde(default)]
+    pub(crate) restore_on_launch: Option<bool>,
+    /// Each save keeps the version it replaces as `session.toml.bak`.
+    #[serde(default)]
+    pub(crate) backup: Option<bool>,
 }
 
 /// The `[network]` table: the browser's own downloads (updates, engine packages).
@@ -470,6 +499,20 @@ settings! {
             "drag a tab out of the window and it detaches at once into a window of its own that follows the pointer; let go over another window's tab strip to put it there; Ctrl+drag inside a pane pulls just that pane out (needs windows.detach)";
         "cmdline.right_fills_suggestion" (cmdline.right_fills_suggestion) true,
             "Right arrow at the end of the command line fills in the gray suggestion, like PowerShell and nushell (Tab and Ctrl+Right also do)";
+        "cmdline.suggestions" (cmdline.suggestions) true,
+            "a gray suggestion completes what you type in the command bar (a command, a choice, an address); Tab, Ctrl+Right or Right takes it (Tab still cycles fixed choices with this off)";
+        "cmdline.history_suggestions" (cmdline.history_suggestions) true,
+            "after :open, :tabopen, :read and friends, addresses from your history are suggested";
+        "cmdline.math" (cmdline.math) true,
+            "an arithmetic expression in the command bar shows its result as you type; Enter replaces the line with it";
+        "cmdline.bangs" (cmdline.bangs) true,
+            "a !key in a search jumps to that site's search (!yt lofi, dragon scimitar !osrs); off: it's searched for like any other word";
+        "cmdline.vim_quit_guard" (cmdline.vim_quit_guard) true,
+            "vim's :q, :q!, :wq and :x don't quit the browser (use :quit or :wl); off: :q and :q! quit, :wq and :x save and quit";
+        "session.restore_on_launch" (session.restore_on_launch) true,
+            "a launch reopens the tabs you last saved with :w; off: it starts with no tabs (window size, history and search engine still come back)";
+        "session.backup" (session.backup) true,
+            "each :w keeps the session it replaces as session.toml.bak (only when that one had tabs)";
         "term.mouse_reporting" (term.mouse_reporting) true,
             "terminal programs that read the mouse (htop, lazygit, vim) get clicks, drags and the wheel; Shift+drag still selects";
         "term.text_styles" (term.text_styles) true,
@@ -494,6 +537,12 @@ settings! {
             "a command that ran 5s+ finishing (or the bell) in a terminal you're not looking at marks its tab with ✓/✗/•, and flashes the taskbar when the browser isn't in front";
         "term.kitty_keyboard" (term.kitty_keyboard) true,
             "terminal programs can use the kitty keyboard protocol (nvim, helix, fish): Ctrl+I apart from Tab, Ctrl+Shift chords, key releases";
+        "term.alternate_scroll" (term.alternate_scroll) true,
+            "in full-screen terminal programs without mouse support (less, man, git's pager) the wheel scrolls with arrow keys";
+        "term.close_on_exit" (term.close_on_exit) true,
+            "a terminal whose shell ends (typing exit) closes its tab; off: the tab stays with its output until you close it";
+        "term.restore_cwd" (term.restore_cwd) true,
+            ":w saves each terminal's working directory and the next launch reopens the shell there";
         "term.ime" (term.ime) true,
             "input methods (Japanese, Chinese, Korean IME, the emoji panel Win+.) type into terminals, with their window at the cursor";
     }
@@ -932,6 +981,15 @@ pub(crate) struct TermConfig {
     /// terminals, with their composition window at the cursor.
     #[serde(default)]
     pub(crate) ime: Option<bool>,
+    /// In full-screen programs without mouse support (less, man) the wheel sends arrows.
+    #[serde(default)]
+    pub(crate) alternate_scroll: Option<bool>,
+    /// A terminal whose shell exits (`exit`) closes its tab.
+    #[serde(default)]
+    pub(crate) close_on_exit: Option<bool>,
+    /// `:w` saves each terminal's directory and the next launch reopens it there.
+    #[serde(default)]
+    pub(crate) restore_cwd: Option<bool>,
 }
 
 /// Location of the config file (plain TOML in the app data dir, beside the session).

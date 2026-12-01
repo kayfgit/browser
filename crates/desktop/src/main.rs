@@ -234,6 +234,9 @@ fn main() -> Result<()> {
         cfg.scratch = true;
         cfg.scratch_return = cfg.profile.take();
     }
+    // Before any window or engine exists: code outside the shell (the keyboard hook,
+    // engine callbacks, the engine's start-up arguments) reads settings from here.
+    config::publish(&cfg);
     // A page to open (a link from another app) still restores the session around it;
     // only a `:command` argument starts empty.
     let restore = if cli_arg.as_deref().is_none_or(external::acceptable) && !is_test {
@@ -257,7 +260,15 @@ fn main() -> Result<()> {
         );
         let loaded = path.as_deref().and_then(session::load_from);
         session::log_load("launch", path.as_deref(), loaded.as_ref());
-        loaded
+        if cfg.setting("session.restore_on_launch") {
+            loaded
+        } else {
+            journal::log(
+                "launch",
+                "session.restore_on_launch is off: no tabs reopened",
+            );
+            loaded.map(session::Session::without_tabs)
+        }
     } else {
         journal::log(
             "launch",

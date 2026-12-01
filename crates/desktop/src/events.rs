@@ -923,7 +923,13 @@ fn on_user_event(app: &mut App, event: UserEvent, control_flow: &mut ControlFlow
         UserEvent::Redraw => app.window.request_redraw(),
         UserEvent::TermClosed { id } => {
             crate::journal::log("term", format!("terminal {id} exited (its shell ended)"));
-            app.close_term_tab(id)
+            // `term.close_on_exit` off keeps the tab and its output (the `:theme`
+            // editor still closes: its exit is what applies the edit).
+            if app.config.setting("term.close_on_exit") || app.config_edit_term == Some(id) {
+                app.close_term_tab(id)
+            } else {
+                app.set_status("the shell in that terminal ended — x closes its tab");
+            }
         }
         UserEvent::Quit => {
             crate::journal::log("exit", "quit requested by an event");

@@ -1630,7 +1630,7 @@ impl App {
     /// inputs (a lone number, a URL, a command) don't show a spurious result.
     pub(crate) fn math_preview(&self) -> Option<String> {
         let line = self.cmdline.text().trim();
-        if !line.contains(['+', '-', '*', '/', '%', '^']) {
+        if !self.config.setting("cmdline.math") || !line.contains(['+', '-', '*', '/', '%', '^']) {
             return None;
         }
         browser_core::math_eval(line).map(format_number)
@@ -1795,7 +1795,11 @@ impl App {
             live_to_saved[i] = Some(tabs.len());
             // A terminal remembers its shell's working directory (OSC report or
             // live process read — see TermSession::cwd) so restore reopens it there.
-            let cwd = tab.term().and_then(|s| s.cwd()).unwrap_or_default();
+            let cwd = tab
+                .term()
+                .filter(|_| self.config.setting("term.restore_cwd"))
+                .and_then(|s| s.cwd())
+                .unwrap_or_default();
             tabs.push(session::SavedTab {
                 provider: tab.provider().unwrap_or("webview2").into(),
                 kind: kind.to_string(),
@@ -1920,7 +1924,11 @@ impl App {
             let before = self.tabs.len();
             // Each restored tab is a NEW tab (push), so they don't replace each other.
             match tab.kind.as_str() {
-                "term" => self.open_terminal_at((!tab.cwd.is_empty()).then_some(&tab.cwd)),
+                "term" => {
+                    let cwd = (!tab.cwd.is_empty() && self.config.setting("term.restore_cwd"))
+                        .then_some(tab.cwd.as_str());
+                    self.open_terminal_at(cwd)
+                }
                 "read" => self.start_read(&tab.url, false, true),
                 _ => self.restore_web_tab(tab),
             }

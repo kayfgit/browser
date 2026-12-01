@@ -1222,7 +1222,10 @@ impl App {
     /// an `:open`-style argument from visited history (`open yout`→`open youtube.com`).
     /// Only when in Command mode with the caret at the end and no selection.
     pub(crate) fn command_suggestion(&self) -> Option<String> {
-        if self.mode != ModeKind::Command || !self.cmdline.at_end() {
+        if self.mode != ModeKind::Command
+            || !self.cmdline.at_end()
+            || !self.config.setting("cmdline.suggestions")
+        {
             return None;
         }
         let cmd = self.cmdline.text();
@@ -1252,7 +1255,8 @@ impl App {
                 if !matches!(
                     verb,
                     "open" | "o" | "read" | "research" | "rs" | "nojs" | "tabopen" | "t"
-                ) {
+                ) || !self.config.setting("cmdline.history_suggestions")
+                {
                     return None;
                 }
                 complete_from_history(cmd, rest, self.visited.urls())

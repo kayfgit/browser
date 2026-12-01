@@ -1273,6 +1273,7 @@ impl App {
         self.config = crate::config::load();
         self.rebuild_theme();
         self.rebuild_term_style();
+        self.apply_live_settings();
         self.refresh_visibility(); // the bar height may have changed → reflow panes
         self.set_status("config reloaded");
         self.window.request_redraw();

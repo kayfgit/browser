@@ -577,6 +577,12 @@ impl App {
             }
             // Vim's quit commands don't quit the browser: reaching for them in a
             // terminal that turned out to be in Normal mode closed everything.
+            // `cmdline.vim_quit_guard` off: they quit, as in vim.
+            "q" | "q!" if !self.config.setting("cmdline.vim_quit_guard") => self.quit = true,
+            "wq" | "x" if !self.config.setting("cmdline.vim_quit_guard") => {
+                self.save_session();
+                self.quit = true;
+            }
             "q" | "q!" | "wq" | "x" => self.set_status(
                 ":q doesn't quit the browser — use :quit or :leave (:l), or :wl to save first",
             ),
@@ -1020,6 +1026,8 @@ mod tests {
                 .next()
                 .filter(|_| arm.contains("=>"))
                 .unwrap_or_else(|| panic!("keep each verb pattern on one line: {line}"));
+            // A guard (`"q" if <a setting is off>`) isn't part of the pattern.
+            let pattern = pattern.split(" if ").next().unwrap_or(pattern);
             for literal in pattern.split('"').skip(1).step_by(2) {
                 if !literal.is_empty() {
                     verbs.insert(literal.to_string());

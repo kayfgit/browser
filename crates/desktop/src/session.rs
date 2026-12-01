@@ -74,6 +74,19 @@ pub struct Session {
     pub tabs: Vec<SavedTab>,
 }
 
+impl Session {
+    /// This session without its tabs, splits and extra windows: what a launch restores
+    /// with `session.restore_on_launch` off (window size, history, search engine and
+    /// the rest of the state still come back).
+    pub fn without_tabs(mut self) -> Self {
+        self.tabs.clear();
+        self.windows.clear();
+        self.frames.clear();
+        self.active = 0;
+        self
+    }
+}
+
 /// Saved window placement: outer position `(x, y)` and inner size `(w, h)`, in
 /// physical pixels.
 #[derive(Serialize, Deserialize)]
@@ -251,10 +264,12 @@ pub fn save_to(path: &std::path::Path, session: &Session) {
         let _ = std::fs::create_dir_all(parent);
     }
     // Keep the version being replaced as `<file>.bak` — but only when it HAD tabs, so
-    // a run of empty saves can't push the last real layout out of the backup.
+    // a run of empty saves can't push the last real layout out of the backup — unless
+    // `session.backup` is off.
     let old_tabs = load_from(path).map(|old| old.tabs.len());
-    let backed_up =
-        old_tabs.is_some_and(|n| n > 0) && std::fs::copy(path, backup_path(path)).is_ok();
+    let backed_up = old_tabs.is_some_and(|n| n > 0)
+        && crate::config::live().setting("session.backup")
+        && std::fs::copy(path, backup_path(path)).is_ok();
     let result = toml::to_string(session)
         .map_err(|e| e.to_string())
         .and_then(|text| std::fs::write(path, text).map_err(|e| e.to_string()));
@@ -423,6 +438,26 @@ mod tests {
             .into_iter()
             .map(|t| t.url)
             .collect()
+    }
+
+    #[test]
+    fn a_launch_without_restoring_keeps_everything_but_the_tabs() {
+        let mut s = session_with(&["https://a.test/", "https://b.test/"]);
+        s.active = 1;
+        s.windows = vec!["0".into()];
+        s.history = vec!["https://a.test/".into()];
+        s.window = Some(WindowGeom {
+            x: 1,
+            y: 2,
+            w: 800,
+            h: 600,
+        });
+        let s = s.without_tabs();
+        assert!(s.tabs.is_empty() && s.windows.is_empty() && s.frames.is_empty());
+        assert_eq!(s.active, 0);
+        assert_eq!(s.history, ["https://a.test/"]);
+        assert_eq!(s.search_template, "https://example.com/?q=%s");
+        assert!(s.window.is_some());
     }
 
     #[test]

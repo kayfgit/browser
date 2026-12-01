@@ -1707,7 +1707,8 @@ impl App {
         if lines == 0 {
             return;
         }
-        let mouse_on = self.config.setting("term.mouse_reporting");
+        let mouse_on = self.config.setting("term.mouse_reporting")
+            && self.config.setting("term.alternate_scroll");
         let Some(s) = self.tabs.get_mut(tab).and_then(|t| t.term_mut()) else {
             return;
         };
