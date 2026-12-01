@@ -12,6 +12,7 @@ and `:help <topic>` jumps to one (`:help theme`, `:help selection`, `:help bangs
 - [Sessions, profiles and saved pages](#sessions-profiles-and-saved-pages)
 - [The terminal](#the-terminal)
 - [Ad blocking and privacy](#ad-blocking-and-privacy)
+- [Settings](#settings)
 - [Command bar tricks](#command-bar-tricks)
 - [Resource monitor](#resource-monitor)
 - [Errors](#errors)
@@ -281,7 +282,7 @@ current one, and `:w` saves your choice with the session.
   takes the shape a program asks for (vim's insert-mode bar), blinks, and turns
   hollow while the terminal doesn't have the keyboard. Programs can copy to the
   clipboard (nvim, tmux, also over SSH), and the pane flashes when one rings the bell.
-  Each of these can be switched off (see the `term.*` settings below).
+  Each of these can be switched off (see the `term.*` [settings](#settings)).
 - Programs that use the kitty keyboard protocol (nvim, helix, fish, kakoune…) get
   keys the legacy encoding can't tell apart: Ctrl+I from Tab, Esc from Alt, Ctrl+Shift
   chords, Shift+Enter, and key releases when they ask.
@@ -371,45 +372,221 @@ Other protections and toggles:
 - `:clear history|cookies|cache|all [15m|1h|24h|7d|all]` erases browsing data.
 - `:mute`, `:css`, `:video` and `:scrollbar` toggle muting, page styles, video players and scrollbars live, without a reload.
 - A tab playing sound shows a speaker at the end of its entry in the tab strip; a muted tab shows it crossed out. `:mutetab` (`:mt`) mutes or unmutes the current tab, and `:mutetab 3` the third one. Muting a split tab mutes every page in it, and a muted tab stays muted when you open another page in it.
-- **Sleeping tabs.** A web tab you haven't had on screen for 5 minutes goes to sleep: its scripts and timers stop and the engine frees what memory it can. Going back to it wakes it exactly as you left it, with no reload. After 2 hours off screen it's unloaded instead: its page process exits (the biggest saving), and it reloads from its address when you go back to it. The page you're looking at never sleeps, even with the browser minimized or behind other windows, and neither does a tab in another pane of a split. Tabs playing sound stay awake, and private tabs only sleep, never unload. The times are `sleep_after` and `unload_after` (minutes) in the `[tabs]` table of `config.toml`.
+- **Sleeping tabs.** A web tab you haven't had on screen for 5 minutes goes to sleep: its scripts and timers stop and the engine frees what memory it can. Going back to it wakes it exactly as you left it, with no reload. After 2 hours off screen it's unloaded instead: its page process exits (the biggest saving), and it reloads from its address when you go back to it. The page you're looking at never sleeps, even with the browser minimized or behind other windows, and neither does a tab in another pane of a split. Tabs playing sound stay awake, and private tabs only sleep, never unload. The times are the `tabs.sleep_after` and `tabs.unload_after` [settings](#settings).
 - Hovering a tab (in the strip or the sidebar) widens it to show its whole name, with a close button and, for a tab playing sound, a mute button. The close button closes the whole tab, every pane in it; `u` brings it back.
+- Private tabs (`:open -n`) are never saved to the session or the closed-tab list.
 
-**Settings.** Each of these behaviours can be switched off. `:set` lists them with
-their values; `:set tabs.speaker off` switches one off, `:set tabs.speaker default`
-brings back the default, `:set tabs.speaker` on its own flips it, and
-`:set tabs.speaker?` says what it does. They live in
-the `[tabs]` and `[term]` tables of `config.toml` (`:theme` opens it), and `:ai` can change them too
-("load all my tabs at startup").
+## Settings
+
+Almost everything the browser does on its own can be switched off or tuned. Each setting
+is a line in `config.toml` (`:theme` opens it), and `:ai` can change them too ("load all
+my tabs at startup", "keep more terminal scrollback").
+
+- `:settings` (or a bare `:set`) lists them all with their values and what each does;
+  `:settings <word>` lists the matching ones (`:settings terminal`).
+- `:set tabs.speaker off` switches one off, `:set tabs.speaker` on its own flips it, and
+  `:set tabs.speaker default` brings back the default.
+- Numbers take a value: `:set term.scrollback 20000`. `:set term.scrollback` on its own
+  says what it is and its range.
+- `:set <key>?` says what a setting does. `Tab` after `:set ` cycles the keys.
+- `:restore` (or `Ctrl+Alt+Shift+R` anywhere) puts every setting back to its default.
+
+A few protections have no off switch on purpose: Trident's sandbox and its ActiveX and
+download blocks, and the checksum check on updates. Turning them off would only open a way
+in for an attack.
+
+**Window and bars** (`[ui]`)
 
 | Setting | Default | What it does |
 |---|---|---|
-| `tabs.lazy_load` | on | Restored tabs load only when first shown; off loads every tab at launch. |
-| `tabs.speaker` | on | A speaker on tabs playing sound, crossed out while muted. |
+| `ui.page_fullscreen` | on | A page going fullscreen (a video's fullscreen button) makes the window fullscreen; off: the page fills its pane and the window stays as it is. |
+| `ui.page_fullscreen_hides_bars` | on | While a page has made the window fullscreen, the tab strip and command bar hide. |
+| `ui.link_preview` | on | The address of the link under the pointer shows at the right of the command bar. |
+| `ui.zoom_step` | 10 percent (1–100) | How much each zoom step changes the page (+ / -) or the browser UI (Ctrl+ / Ctrl-) by. |
+| `ui.window_step` | 40 pixels (1–2000) | How far h/j/k/l move or resize the window in :move and :resize (Shift: a fifth of it, Ctrl: five times). |
+| `ui.sidebar_width` | 190 pixels (80–1000) | How wide the tab sidebar is (:sidebar), at zoom 100%; never more than half the window. |
+
+**Tabs** (`[tabs]`)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `tabs.lazy_load` | on | Restored tabs load only when first shown (off: every tab loads at launch). |
+| `tabs.speaker` | on | Show a speaker on tabs playing sound, crossed out while muted. |
 | `tabs.hover_buttons` | on | Hovering a tab widens it and shows its close and mute buttons. |
-| `tabs.sleep` | on | Tabs off screen for 5 minutes (`[tabs] sleep_after`) go to sleep, and wake exactly as they were. |
-| `tabs.hide_when_minimized` | off | While the browser is minimized, pages are told they're hidden (like Chrome), so they slow down and stop drawing. Some sites refresh when you come back. |
-| `engines.trident` | off | Trident (Internet Explorer 11) can open pages (`:engine install trident` / `remove trident` flip it). |
-| `engines.picker_on_launch` | on | The engine picker opens once on the first launch that has it (`:engine pick` opens it any time). |
-| `network.parallel_downloads` | on | Updates and engine downloads are fetched in pieces over 6 connections at once: several times faster where each single connection is slow (GitHub's file servers often are). Off: one connection. |
-| `windows.drag_detach` | on | A tab dragged out of the window detaches at once into a window of its own that follows the pointer; let go over another window's tab strip to put it there. Off: a drag only moves tabs along the strip. |
-| `windows.detach` | on | `:detach` moves a tab into a window of its own and `:newwindow` opens an empty one (see *More than one window*). Off: both explain they're switched off. |
-| `cmdline.right_fills_suggestion` | on | Right arrow at the end of the command line fills in the gray suggestion, like PowerShell and nushell. Off: Right only moves the caret (Tab and Ctrl+Right still accept). |
-| `log.focus` | on | The diagnostic log notes which app is in front and which window holds the browser's keyboard (program names only, never window titles), to track down keys going missing after switching back to the browser. |
-| `tabs.unload` | on | Tabs off screen for 2 hours (`[tabs] unload_after`) are unloaded, and reload when you go back to them. |
-| `term.mouse_reporting` | on | Terminal programs that use the mouse get clicks, drags and the wheel (`Shift`+drag still selects). |
+| `tabs.sleep` | on | Tabs you haven't looked at for 5 minutes go to sleep (scripts stop, memory freed) and wake exactly as they were; tabs playing sound stay awake ([tabs] sleep_after = minutes). |
+| `tabs.unload` | on | Tabs you haven't looked at for 2 hours are unloaded and reload when you go back to them; never private tabs or tabs playing sound ([tabs] unload_after = minutes). |
+| `tabs.hide_when_minimized` | off | While the browser is minimized, pages are told they're hidden (like Chrome), so they slow their timers and animations and stop drawing; some sites refresh when you come back. |
+| `tabs.favicons` | on | Web tabs show their site's icon (from the engine's own cache, never a favicon service). |
+| `tabs.type_tints` | on | Tabs are coloured by type: terminals orange, read tabs green, research tabs cyan, pagers red (private tabs keep their colour either way). |
+| `tabs.load_animation` | on | A sweep runs along a tab while its page loads. |
+| `tabs.drop_links` | on | A link dragged into the browser (from another app or a page) opens in a new tab; pages that take dropped links themselves still get them. |
+| `tabs.sleep_after` | 5 minutes (1–10080) | How long a tab stays off screen before it goes to sleep (tabs.sleep). |
+| `tabs.unload_after` | 120 minutes (1–43200) | How long a tab stays off screen before it's unloaded (tabs.unload). |
+| `tabs.closed_kept` | 20 tabs (1–1000) | How many closed tabs Ctrl+Shift+T can reopen. |
+
+**More than one window** (`[windows]`)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `windows.detach` | on | :detach (Ctrl+W d) moves the current tab or split into a window of its own; :attach (Ctrl+W a) sends it back where it came from; :focus N, Ctrl+W ] and [ move between windows. |
+| `windows.drag_detach` | on | Drag a tab out of the window and it detaches at once into a window of its own that follows the pointer; let go over another window's tab strip to put it there; Ctrl+drag inside a pane pulls just that pane out (needs windows.detach). |
+
+**Modes** (`[modes]`)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `modes.auto_insert` | on | Clicking or hinting a text field enters Insert so you can type; off: the browser keeps the keyboard until you press i. |
+| `modes.page_keeps_keys` | on | Clicking a page's button or menu lets the page keep the arrows, Enter, Space and Tab so its menu works; off: the browser takes the keyboard straight back. |
+| `modes.leave_insert_on_blur` | on | Clicking away from a field leaves Insert; off: only Esc (or navigating) leaves. |
+| `modes.esc_reaches_page` | on | The Esc that leaves Insert reaches the page too, so a search popup tied to the field closes. |
+
+**Glance** (`[glance]`)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `glance.enabled` | on | Glance can open links in a card over the page: q hints, the right-click entry and :glance <url> (see also :glance clicks). |
+
+**Two-key commands** (`[keys]`)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `keys.window_prefix_ms` | 500 ms (100–10000) | How long Ctrl+W waits for the key that says what to do with splits and windows. |
+| `keys.go_prefix_ms` | 1000 ms (100–10000) | How long g waits for the second g (gg). |
+| `keys.yank_prefix_ms` | 2000 ms (100–10000) | How long y waits for what to copy (yy, yf). |
+
+**Undo** (`[undo]`)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `undo.steps` | 50 changes (1–10000) | How many changes to tabs and splits u can take back. |
+
+**Pages** (`[page]`)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `page.context_menu` | on | Right-clicking a page opens the browser's own menu (copy, open in new tab or glance, copy link); off: the engine's own menu. |
+| `page.permission_prompts` | on | When a site asks for a permission (camera, microphone, location, notifications, …) the bar asks you (y/n); off: Edge's own pop-up asks. |
+
+**Pop-ups** (`[popups]`)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `popups.as_panes` | on | A pop-up that has to stay tied to its page (a sign-in window) opens as a narrow pane beside it; off: as a window of its own. |
+
+**Downloads** (`[downloads]`)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `downloads.ask` | on | Every download asks first in the bar (y saves, n cancels); off: files save straight to the downloads folder, but programs and installers still ask. |
+
+**Ad blocking** (`[adblock]`)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `adblock.redirect_guard` | on | While ad blocking is on, pop-unders and forced redirects (to known ad and scam sites, or to another site with no click asking for it) are stopped. |
+
+**Privacy** (`[privacy]`)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `privacy.skip_translate_proxy` | on | Links routed through Google's translate.goog proxy go to the real site instead. |
+| `privacy.hide_translate_offer` | on | Edge's "translate this page?" offer is switched off (takes effect the next time the browser starts). |
+
+**History** (`[history]`)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `history.record` | on | Visited addresses are remembered for autocomplete and :history (never for private tabs). |
+| `history.size` | 300 addresses (1–100000) | How many visited addresses are remembered (the oldest go first). |
+
+**Command bar** (`[cmdline]`)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `cmdline.right_fills_suggestion` | on | Right arrow at the end of the command line fills in the gray suggestion, like PowerShell and nushell (Tab and Ctrl+Right also do). |
+| `cmdline.suggestions` | on | A gray suggestion completes what you type in the command bar (a command, a choice, an address); Tab, Ctrl+Right or Right takes it (Tab still cycles fixed choices with this off). |
+| `cmdline.history_suggestions` | on | After :open, :tabopen, :read and friends, addresses from your history are suggested. |
+| `cmdline.math` | on | An arithmetic expression in the command bar shows its result as you type; Enter replaces the line with it. |
+| `cmdline.bangs` | on | A !key in a search jumps to that site's search (!yt lofi, dragon scimitar !osrs); off: it's searched for like any other word. |
+| `cmdline.vim_quit_guard` | on | Vim's :q, :q!, :wq and :x don't quit the browser (use :quit or :wl); off: :q and :q! quit, :wq and :x save and quit. |
+| `cmdline.message_secs` | 3 seconds (1–600) | How long a message stays in the command bar. |
+
+**Read mode** (`read_width` at the top of `config.toml`)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `read.width` | 90 characters (0–1000) | How wide read mode's text column is; 0 uses the whole pane (also :readwidth). |
+
+**Sessions** (`[session]`)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `session.restore_on_launch` | on | A launch reopens the tabs you last saved with :w; off: it starts with no tabs (window size, history and search engine still come back). |
+| `session.backup` | on | Each :w keeps the session it replaces as session.toml.bak (only when that one had tabs). |
+
+**Terminal** (`[term]`)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `term.mouse_reporting` | on | Terminal programs that read the mouse (htop, lazygit, vim) get clicks, drags and the wheel; Shift+drag still selects. |
 | `term.text_styles` | on | Terminals draw bold, italic, dim, underlined and struck-through text. |
-| `term.cursor_shape` | on | The terminal cursor takes the shape programs ask for and turns hollow without the keyboard; off is always a solid block. |
-| `term.cursor_blink` | on | The terminal cursor blinks (it stops after 5 seconds idle), unless a program asks for a steady one. |
-| `term.clipboard_write` | on | Terminal programs can copy to the clipboard. |
+| `term.cursor_shape` | on | The terminal cursor takes the shape programs ask for (bar, underline) and turns hollow when the terminal doesn't have the keyboard. |
+| `term.cursor_blink` | on | The terminal cursor blinks, unless a program asks for a steady one. |
+| `term.clipboard_write` | on | Terminal programs can copy to the clipboard (nvim, tmux, also over SSH). |
 | `term.visual_bell` | on | The terminal flashes when a program rings the bell. |
-| `term.links` | on | Terminal links open in a new tab (`Ctrl`+click, or `s` in copy mode / `Ctrl+Shift+O` while typing to label them). |
-| `term.search` | on | `/` in a terminal's copy mode searches its whole scrollback. |
-| `term.shell_integration` | on | Terminals know their prompts: `[`/`]` jump between them and `Y` copies a command's output in copy mode, failed commands are marked; PowerShell and cmd are set up automatically. |
-| `term.notify_done` | on | A command that ran 5s+ finishing (or the bell) in a terminal off screen marks its tab with ✓/✗/•, and flashes the taskbar when the browser isn't in front. |
-| `term.kitty_keyboard` | on | Terminal programs can use the kitty keyboard protocol (Ctrl+I apart from Tab, Ctrl+Shift chords, key releases). |
-| `term.ime` | on | Input methods (Japanese/Chinese/Korean IME, the emoji panel) type into terminals, with their window at the cursor. |
-| `term.bundled_conpty` | on | New terminals run under the bundled Microsoft ConPTY (what Windows Terminal ships); off uses Windows' own console host. |
-- Private tabs (`:open -n`) are never saved to the session or the closed-tab list.
+| `term.links` | on | Links in a terminal open in a new tab: Ctrl+click one, or label them all with s in copy mode (Ctrl+Shift+O while typing). |
+| `term.search` | on | / in a terminal's copy mode searches its whole scrollback (n goes further back, N forward). |
+| `term.bundled_conpty` | on | New terminals use the bundled Microsoft ConPTY (what Windows Terminal ships): colour queries, styled underlines, faster output; off uses Windows' own console host. |
+| `term.shell_integration` | on | Terminals know where each prompt and command is: [ and ] jump between prompts in copy mode, Y copies a command's output, failed commands get a red mark (PowerShell and cmd are set up automatically). |
+| `term.notify_done` | on | A command that ran 5s+ finishing (or the bell) in a terminal you're not looking at marks its tab with ✓/✗/•, and flashes the taskbar when the browser isn't in front. |
+| `term.kitty_keyboard` | on | Terminal programs can use the kitty keyboard protocol (nvim, helix, fish): Ctrl+I apart from Tab, Ctrl+Shift chords, key releases. |
+| `term.alternate_scroll` | on | In full-screen terminal programs without mouse support (less, man, git's pager) the wheel scrolls with arrow keys. |
+| `term.close_on_exit` | on | A terminal whose shell ends (typing exit) closes its tab; off: the tab stays with its output until you close it. |
+| `term.restore_cwd` | on | :w saves each terminal's working directory and the next launch reopens the shell there. |
+| `term.ime` | on | Input methods (Japanese, Chinese, Korean IME, the emoji panel Win+.) type into terminals, with their window at the cursor. |
+| `term.scrollback` | 5000 lines (0–100000) | How many lines of output each new terminal keeps for scrolling back. |
+| `term.notify_after` | 5 seconds (0–86400) | How long a command must run before it finishing off screen marks its tab (term.notify_done). |
+| `term.blink_stop_after` | 5 seconds (0–3600) | The terminal cursor stops blinking after this long without typing or output; 0: it never stops. |
+
+**The `:ai` assistant** (`[ai]`)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `ai.wait_on_rate_limit` | on | When Groq's free tier says to slow down, :ai waits the time it asks (up to about a minute, three times) and carries on by itself; off: the request stops with the error. |
+| `ai.markdown` | on | :ai answers are rendered (headings, lists, tables, code); off: shown as the plain text Groq sent. |
+| `ai.save_chats` | on | :ai chats are saved for :aihist and come back after a restart; off: nothing is written, chats last only until you quit. |
+| `ai.chats_kept` | 100 chats (1–10000) | How many :ai chats are kept (the oldest go first). |
+
+**Updates** (`[updates]`)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `updates.whats_new_notice` | on | The first launch after an update says so in the bar and points at :news. |
+| `updates.check_hours` | 6 hours (1–720) | How often the browser checks for an update while it runs (and at launch, if it has been this long). |
+
+**Engines** (`[engines]`)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `engines.trident` | off | Trident (Internet Explorer 11's engine, for testing old sites) can open pages: :engine trident; also :engine install trident / remove trident. |
+| `engines.picker_on_launch` | on | The engine picker (choose Servo / Trident) opens once on the first launch that has it; :engine pick opens it any time. |
+| `engines.servo_follows_updates` | on | After the browser updates, an installed Servo is downloaded again for the new version (Servo only works with its own version; off: it stops working until :engine install servo). |
+
+**Network** (`[network]`)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `network.parallel_downloads` | on | Updates and engine downloads are fetched in pieces over 6 connections at once, several times faster where each single connection is slow (off: one connection). |
+| `network.connections` | 6 connections (1–32) | How many connections an update or engine download uses at once (network.parallel_downloads). |
+
+**Diagnostic log** (`[log]`)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `log.enabled` | on | The browser keeps a detailed diagnostic log of each launch (:logs); takes effect at the next launch. |
+| `log.focus` | on | The diagnostic log records which app is in front and which window holds the keyboard (program names only, never window titles), to track down keys going missing after switching back to the browser. |
+| `log.keep_days` | 14 days (1–3650) | Logs older than this are deleted at launch. |
+| `log.keep_mb` | 200 MB (10–100000) | The logs folder is kept under this size (the oldest go first). |
 
 ## Command bar tricks
 

@@ -945,6 +945,34 @@ mod settings_tests {
         assert_eq!(SETTING_KEYS.len(), SETTINGS.len() + NUMBERS.len());
     }
 
+    /// The user guide's settings tables list every setting, and nothing else.
+    #[test]
+    fn the_user_guide_lists_every_setting() {
+        let guide = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/user-guide.md"),
+        )
+        .unwrap();
+        for k in SETTING_KEYS {
+            assert!(
+                guide.contains(&format!("| `{k}` |")),
+                "docs/user-guide.md has no row for {k}"
+            );
+        }
+        let rows = guide
+            .lines()
+            .filter(|l| l.starts_with("| `") && l.contains('.'))
+            .filter(|l| {
+                let key = l[3..].split('`').next().unwrap_or("");
+                key.contains('.') && !key.contains(' ')
+            })
+            .count();
+        assert_eq!(
+            rows,
+            SETTING_KEYS.len(),
+            "a row for a setting that doesn't exist"
+        );
+    }
+
     /// Every `setting("…")` / `number("…")` the code asks for is a known key, so a
     /// typo can't quietly read a default forever.
     #[test]
