@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.0](https://github.com/kayfgit/browser/compare/v0.19.0...v0.20.0) (2026-12-01)
+
+
+### Features
+
+* a setting for (almost) everything: 57 new switches and numbers and a :settings page ([#122](https://github.com/kayfgit/browser/issues/122)) ([01d4fa9](https://github.com/kayfgit/browser/commit/01d4fa927788b0fbe07b12912c9890641974e01a))
+
 ## [0.19.0](https://github.com/kayfgit/browser/compare/v0.18.0...v0.19.0) (2026-11-30)
 
 **TL;DR**
