@@ -136,8 +136,6 @@ pub(crate) fn describe(t: &Transfer) -> String {
     }
 }
 
-/// How many connections a split download uses at once.
-pub(crate) const CONNECTIONS: usize = 6;
 /// The size of each piece a split download asks for.
 const PIECE: u64 = 2 * 1024 * 1024;
 /// How many times a piece is tried before the download fails.
@@ -149,7 +147,7 @@ const SPLIT_LIMIT: u64 = 1024 * 1024 * 1024;
 /// with `network.parallel_downloads` off.
 pub(crate) fn connections(config: &crate::config::Config) -> usize {
     if config.setting("network.parallel_downloads") {
-        CONNECTIONS
+        config.number("network.connections") as usize
     } else {
         1
     }
@@ -800,7 +798,7 @@ mod tests {
         let c = crate::update::client(900).unwrap();
         let sha = download(&c, &format!("{url}.sha256"), "test", 1, &mut |_, _| {}).unwrap();
         let expected = crate::update::parse_checksum(&String::from_utf8_lossy(&sha)).unwrap();
-        for connections in [CONNECTIONS, 1] {
+        for connections in [6, 1] {
             let started = Instant::now();
             let zip = download(&c, &url, "test", connections, &mut |_, _| {}).unwrap();
             assert_eq!(crate::update::sha256_hex(&zip), expected);

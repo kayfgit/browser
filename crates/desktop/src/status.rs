@@ -28,15 +28,22 @@ pub(crate) struct Status {
     /// When set, the message is these coloured pieces (their text joined is `text`).
     segments: Vec<(String, Rgb)>,
     clear_at: Option<Instant>,
+    /// How long a message stays (`cmdline.message_secs`); `None` is [`STATUS_TIMEOUT`].
+    pub(crate) timeout: Option<Duration>,
 }
 
 impl Status {
-    /// Show `text` from `now` until [`STATUS_TIMEOUT`] has passed.
+    /// How long a message stays up.
+    pub(crate) fn timeout(&self) -> Duration {
+        self.timeout.unwrap_or(STATUS_TIMEOUT)
+    }
+
+    /// Show `text` from `now` until [`timeout`](Self::timeout) has passed.
     pub(crate) fn show(&mut self, text: String, tone: Tone, now: Instant) {
         self.text = text;
         self.tone = tone;
         self.segments.clear();
-        self.clear_at = Some(now + STATUS_TIMEOUT);
+        self.clear_at = Some(now + self.timeout());
     }
 
     /// Show a message made of coloured pieces (a rendered `:ai` answer).
@@ -44,7 +51,7 @@ impl Status {
         self.text = segments.iter().map(|(t, _)| t.as_str()).collect();
         self.tone = Tone::Info;
         self.segments = segments;
-        self.clear_at = Some(now + STATUS_TIMEOUT);
+        self.clear_at = Some(now + self.timeout());
     }
 
     /// The message as coloured pieces: its own, or its text in its one colour.

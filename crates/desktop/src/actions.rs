@@ -959,6 +959,7 @@ impl App {
     /// the hover state, terminals pick up their switches, read tabs re-wrap.
     pub(crate) fn apply_live_settings(&mut self) {
         self.apply_global_settings();
+        self.apply_tunables();
         let js = self.page_settings_js();
         for tab in &self.tabs {
             if let Some(view) = tab.webview() {
@@ -1000,6 +1001,15 @@ impl App {
         .collect::<Vec<_>>()
         .join(",");
         format!("window.__settings={{{flags}}};")
+    }
+
+    /// Hand the number settings that live outside the config to what uses them: how
+    /// long a message stays, how many undo steps are kept. At launch and on a change.
+    pub(crate) fn apply_tunables(&mut self) {
+        self.status.timeout = Some(std::time::Duration::from_secs(u64::from(
+            self.config.number("cmdline.message_secs"),
+        )));
+        self.layout_history.steps = self.config.number("undo.steps") as usize;
     }
 
     /// Hand the settings that code outside [`App`] reads (the keyboard hook, the

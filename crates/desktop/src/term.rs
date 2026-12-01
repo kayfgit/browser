@@ -29,15 +29,20 @@ pub(crate) const TERM_RESIZE_DEBOUNCE: Duration = Duration::from_millis(300);
 /// caret blink rate.
 pub(crate) const BLINK_HALF: Duration = Duration::from_millis(530);
 
-/// A cursor stops blinking (and stays shown) this long after the last keypress,
-/// output or focus change, as in Alacritty: an idle terminal shouldn't wake the
-/// browser twice a second forever.
-pub(crate) const BLINK_TIMEOUT: Duration = Duration::from_secs(5);
+/// A cursor stops blinking (and stays shown) `term.blink_stop_after` seconds after the
+/// last keypress, output or focus change, as in Alacritty: an idle terminal shouldn't
+/// wake the browser twice a second forever. 0 there means it never stops.
+pub(crate) fn blink_stop(config: &crate::config::Config) -> Duration {
+    match config.number("term.blink_stop_after") {
+        0 => Duration::MAX,
+        secs => Duration::from_secs(u64::from(secs)),
+    }
+}
 
 /// Where a blink cycle that restarted `elapsed` ago stands: whether the cursor shows,
-/// and when that next changes (`None` once it has stopped blinking).
-pub(crate) fn blink_phase(elapsed: Duration) -> (bool, Option<Duration>) {
-    if elapsed >= BLINK_TIMEOUT {
+/// and when that next changes (`None` once it has stopped blinking after `stop`).
+pub(crate) fn blink_phase(elapsed: Duration, stop: Duration) -> (bool, Option<Duration>) {
+    if elapsed >= stop {
         return (true, None);
     }
     let half = BLINK_HALF.as_millis();
@@ -45,7 +50,7 @@ pub(crate) fn blink_phase(elapsed: Duration) -> (bool, Option<Duration>) {
     let on = (ms / half).is_multiple_of(2);
     let next = Duration::from_millis((half - ms % half) as u64);
     // The last change before the timeout lands it shown.
-    (on, Some(next.min(BLINK_TIMEOUT - elapsed)))
+    (on, Some(next.min(stop - elapsed)))
 }
 
 /// Add a wheel movement (`dy`, in lines) to `acc` and take out the whole `step`s
@@ -211,10 +216,6 @@ impl Activity {
         }
     }
 }
-
-/// How long a command must run before its finishing is worth telling you about
-/// (`term.notify_done`): long enough that you'd have looked away.
-pub(crate) const NOTIFY_AFTER: Duration = Duration::from_secs(5);
 
 /// The PowerShell side of shell integration, run at startup (`-NoExit
 /// -EncodedCommand`, after the profile): wrap whatever `prompt` the profile set up
@@ -507,7 +508,7 @@ impl App {
             text_styles: self.config.setting("term.text_styles"),
             cursor_shapes: self.config.setting("term.cursor_shape"),
             focused: self.frames[self.focused].has_focus,
-            blink_on: blink_phase(self.term_blink_at.elapsed()).0,
+            blink_on: blink_phase(self.term_blink_at.elapsed(), blink_stop(&self.config)).0,
             shell_marks: self.config.setting("term.shell_integration"),
         }
     }
@@ -518,7 +519,7 @@ impl App {
         if !self.term_cursor_blinks() {
             return None;
         }
-        let (_, next) = blink_phase(self.term_blink_at.elapsed());
+        let (_, next) = blink_phase(self.term_blink_at.elapsed(), blink_stop(&self.config));
         Some(Instant::now() + next?)
     }
 
@@ -746,7 +747,8 @@ impl App {
                     job,
                     reader: Some(reader_handle),
                     pty: {
-                        let mut pty = pty_term::PtyTerm::new(cols, rows, self.term_scrollback);
+                        let scrollback = self.config.number("term.scrollback") as usize;
+                        let mut pty = pty_term::PtyTerm::new(cols, rows, scrollback);
                         pty.set_cursor_blink(self.config.setting("term.cursor_blink"));
                         pty.set_kitty_keyboard(self.config.setting("term.kitty_keyboard"));
                         pty
@@ -784,6 +786,7 @@ impl App {
             .and_then(|t| t.term())
             .is_some_and(|s| s.id == id);
         let notify = self.config.setting("term.notify_done");
+        let notify_after = Duration::from_secs(u64::from(self.config.number("term.notify_after")));
         let this_tab = self
             .tabs
             .iter()
@@ -803,7 +806,7 @@ impl App {
         let mut attention = false;
         if notify {
             for done in s.pty.take_commands_done() {
-                if done.duration >= NOTIFY_AFTER {
+                if done.duration >= notify_after {
                     if !on_screen {
                         s.activity = Some(Activity::Done(done.exit));
                     }
@@ -2166,17 +2169,43 @@ mod tests {
     /// stops blinking, shown, once things have been quiet for the timeout.
     #[test]
     fn the_blink_alternates_then_settles_shown() {
+        // The `term.blink_stop_after` default.
+        const BLINK_TIMEOUT: Duration = Duration::from_secs(5);
         let ms = Duration::from_millis;
-        assert_eq!(blink_phase(ms(0)), (true, Some(BLINK_HALF)));
-        assert_eq!(blink_phase(ms(100)), (true, Some(BLINK_HALF - ms(100))));
-        assert_eq!(blink_phase(BLINK_HALF), (false, Some(BLINK_HALF)));
-        assert!(blink_phase(BLINK_HALF * 2).0);
+        assert_eq!(blink_phase(ms(0), BLINK_TIMEOUT), (true, Some(BLINK_HALF)));
+        assert_eq!(
+            blink_phase(ms(100), BLINK_TIMEOUT),
+            (true, Some(BLINK_HALF - ms(100)))
+        );
+        assert_eq!(
+            blink_phase(BLINK_HALF, BLINK_TIMEOUT),
+            (false, Some(BLINK_HALF))
+        );
+        assert!(blink_phase(BLINK_HALF * 2, BLINK_TIMEOUT).0);
         // The last change lands exactly on the timeout...
         let near = BLINK_TIMEOUT - ms(10);
-        assert_eq!(blink_phase(near).1, Some(ms(10)));
+        assert_eq!(blink_phase(near, BLINK_TIMEOUT).1, Some(ms(10)));
         // ...after which it stays shown and nothing more is scheduled.
-        assert_eq!(blink_phase(BLINK_TIMEOUT), (true, None));
-        assert_eq!(blink_phase(BLINK_TIMEOUT * 3), (true, None));
+        assert_eq!(blink_phase(BLINK_TIMEOUT, BLINK_TIMEOUT), (true, None));
+        assert_eq!(blink_phase(BLINK_TIMEOUT * 3, BLINK_TIMEOUT), (true, None));
+    }
+
+    #[test]
+    fn a_blink_stop_of_zero_blinks_forever() {
+        let mut c = crate::config::Config::default();
+        assert_eq!(blink_stop(&c), Duration::from_secs(5));
+        c.set_number("term.blink_stop_after", Some(0)).unwrap();
+        let stop = blink_stop(&c);
+        let hour = Duration::from_secs(3600);
+        assert!(
+            blink_phase(hour, stop).1.is_some(),
+            "still blinking an hour later"
+        );
+        c.set_number("term.blink_stop_after", Some(30)).unwrap();
+        assert_eq!(
+            blink_phase(Duration::from_secs(31), blink_stop(&c)),
+            (true, None)
+        );
     }
 
     /// cmd's prompt gets the marks around the user's own; without integration only

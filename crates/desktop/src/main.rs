@@ -110,17 +110,11 @@ use term::program_exists;
 const BAR_H: u32 = 28;
 /// Height of the top tab bar at zoom 1.0 (only shown with ≥1 tab open).
 const TAB_BAR_H: u32 = 24;
-/// Width of the vertical tab sidebar (`:sidebar`) at zoom 1.0.
-const SIDEBAR_W: u32 = 190;
 /// Native chrome font size in px at zoom 1.0.
 const BASE_PX: f32 = 17.0;
 /// Global zoom bounds and step.
 const ZOOM_MIN: f64 = 0.5;
 const ZOOM_MAX: f64 = 3.0;
-const ZOOM_STEP: f64 = 0.1;
-
-/// How many recently-closed tabs to remember for `U` / Ctrl+Shift+T (reopen).
-const CLOSED_CAP: usize = 20;
 
 /// Left/right padding (px) inside a native terminal tab's content area.
 const TERM_PAD: i32 = 4;
@@ -396,7 +390,6 @@ fn main() -> Result<()> {
         pane_move_orig: None,
         active_pane_is_webview: false,
         background_webview_visible: false,
-        term_scrollback: pty_term::DEFAULT_SCROLLBACK,
         term_style: pty_term::TermStyle::default(),
         term_painter: None,
         nav_replaying: false,
@@ -494,6 +487,7 @@ fn main() -> Result<()> {
     // Trace where the keyboard goes (the `log.focus` setting).
     app.apply_focus_trace();
     app.apply_global_settings();
+    app.apply_tunables();
 
     window.request_redraw();
 

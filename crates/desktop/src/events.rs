@@ -159,7 +159,8 @@ fn on_timer(app: &mut App) {
     }
     // The terminal cursor's blink, including the change that stops it shown.
     if app.term_cursor_blinks()
-        && app.term_blink_at.elapsed() < crate::term::BLINK_TIMEOUT + crate::term::BLINK_HALF
+        && app.term_blink_at.elapsed()
+            < crate::term::blink_stop(&app.config).saturating_add(crate::term::BLINK_HALF)
     {
         app.window.request_redraw();
     }

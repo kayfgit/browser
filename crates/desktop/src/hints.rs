@@ -370,7 +370,7 @@ impl App {
         let go_armed = self
             .pending_prefix
             .take()
-            .is_some_and(|(p, at)| p == KeyPrefix::Go && at.elapsed() <= p.timeout());
+            .is_some_and(|(p, at)| p == KeyPrefix::Go && at.elapsed() <= p.timeout(&self.config));
         let action = if self.modifiers.control_key() {
             match key.physical_key {
                 KeyCode::KeyD => "half-down",

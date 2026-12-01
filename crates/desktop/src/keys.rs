@@ -11,12 +11,6 @@ use crate::hints::HintAct;
 use crate::panes::SplitDir;
 use crate::{clipboard_get, clipboard_set, vim, App, ModeKind, COMMANDS};
 
-/// `:resize` / `:move` step per `h`/`j`/`k`/`l`, in physical pixels; Shift makes it
-/// [`WINDOW_STEP_SMALL`], Ctrl [`WINDOW_STEP_LARGE`].
-const WINDOW_STEP: i32 = 40;
-const WINDOW_STEP_SMALL: i32 = 8;
-const WINDOW_STEP_LARGE: i32 = 200;
-
 impl App {
     pub(crate) fn handle_key(&mut self, key: &KeyEvent) {
         // Alt+Tab straggler: switching INTO the browser can (re)deliver the Tab that
@@ -156,7 +150,7 @@ impl App {
         let prefix = self
             .pending_prefix
             .take()
-            .filter(|(p, at)| at.elapsed() <= p.timeout())
+            .filter(|(p, at)| at.elapsed() <= p.timeout(&self.config))
             .map(|(p, _)| p);
         if prefix == Some(KeyPrefix::Window) {
             let resize = self.modifiers.shift_key();
@@ -1466,12 +1460,13 @@ impl App {
     /// `:resize` / `:move`: 40px, Shift for fine 8px nudges, Ctrl for 200px jumps.
     /// Matched on the physical key, so Shift (`H`) and Ctrl don't change which key it is.
     fn window_step(&self, key: &KeyEvent) -> Option<(i32, i32)> {
+        let base = self.config.number("ui.window_step") as i32;
         let step = if self.modifiers.control_key() {
-            WINDOW_STEP_LARGE
+            base * 5
         } else if self.modifiers.shift_key() {
-            WINDOW_STEP_SMALL
+            (base / 5).max(1)
         } else {
-            WINDOW_STEP
+            base
         };
         match key.physical_key {
             KeyCode::KeyH => Some((-step, 0)),

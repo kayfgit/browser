@@ -152,6 +152,12 @@ pub(crate) struct Config {
     /// Updates (the `[updates]` table).
     #[serde(default)]
     pub(crate) updates: UpdatesConfig,
+    /// Two-key commands (the `[keys]` table).
+    #[serde(default)]
+    pub(crate) keys: KeysConfig,
+    /// Undo (the `[undo]` table).
+    #[serde(default)]
+    pub(crate) undo: UndoConfig,
 }
 
 /// The `[downloads]` table.
@@ -209,6 +215,37 @@ pub(crate) struct UiConfig {
     /// …and hides the tab strip and command bar while it lasts.
     #[serde(default)]
     pub(crate) page_fullscreen_hides_bars: Option<bool>,
+    /// Percent each zoom step changes the page or the UI by.
+    #[serde(default)]
+    pub(crate) zoom_step: Option<u32>,
+    /// Pixels an `h`/`j`/`k`/`l` press moves or resizes the window in `:move`/`:resize`.
+    #[serde(default)]
+    pub(crate) window_step: Option<u32>,
+    /// Width of the tab sidebar (`:sidebar`), in pixels at zoom 1.
+    #[serde(default)]
+    pub(crate) sidebar_width: Option<u32>,
+}
+
+/// The `[keys]` table: how long a key that starts a two-key command waits.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(crate) struct KeysConfig {
+    /// `Ctrl+W` (splits and windows).
+    #[serde(default)]
+    pub(crate) window_prefix_ms: Option<u32>,
+    /// `g` (`gg`).
+    #[serde(default)]
+    pub(crate) go_prefix_ms: Option<u32>,
+    /// `y` (`yy`, `yf`).
+    #[serde(default)]
+    pub(crate) yank_prefix_ms: Option<u32>,
+}
+
+/// The `[undo]` table.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(crate) struct UndoConfig {
+    /// How many changes `u` can take back.
+    #[serde(default)]
+    pub(crate) steps: Option<u32>,
 }
 
 /// The `[glance]` table.
@@ -288,6 +325,9 @@ pub(crate) struct UpdatesConfig {
     /// The first launch after an update says so and points at `:news`.
     #[serde(default)]
     pub(crate) whats_new_notice: Option<bool>,
+    /// Hours between update checks.
+    #[serde(default)]
+    pub(crate) check_hours: Option<u32>,
 }
 
 /// The `[windows]` table: detached windows (`:detach`).
@@ -322,6 +362,9 @@ pub(crate) struct CmdlineConfig {
     /// Vim's `:q`, `:q!`, `:wq` and `:x` don't quit the browser.
     #[serde(default)]
     pub(crate) vim_quit_guard: Option<bool>,
+    /// Seconds a message stays in the bar.
+    #[serde(default)]
+    pub(crate) message_secs: Option<u32>,
 }
 
 /// The `[session]` table: saving and restoring the open tabs.
@@ -341,6 +384,9 @@ pub(crate) struct NetworkConfig {
     /// Downloads are fetched in pieces over several connections at once.
     #[serde(default)]
     pub(crate) parallel_downloads: Option<bool>,
+    /// How many connections a parallel download uses.
+    #[serde(default)]
+    pub(crate) connections: Option<u32>,
 }
 
 /// The `[engines]` table. Servo is installed by downloading it (`:engine install
@@ -382,6 +428,9 @@ pub(crate) struct TabsConfig {
     /// Minutes off screen before a tab is unloaded (`tabs.unload_after`).
     #[serde(default)]
     pub(crate) unload_after: Option<u32>,
+    /// How many closed tabs `Ctrl+Shift+T` (and `u`) can bring back.
+    #[serde(default)]
+    pub(crate) closed_kept: Option<u32>,
     /// Pages are told they're hidden while the browser is minimized.
     #[serde(default)]
     pub(crate) hide_when_minimized: Option<bool>,
@@ -614,6 +663,34 @@ settings! {
             "logs older than this are deleted at launch";
         "log.keep_mb" (log.keep_mb) 200 [10, 100000] "MB",
             "the logs folder is kept under this size (the oldest go first)";
+        "tabs.closed_kept" (tabs.closed_kept) 20 [1, 1000] "tabs",
+            "how many closed tabs Ctrl+Shift+T can reopen";
+        "undo.steps" (undo.steps) 50 [1, 10000] "changes",
+            "how many changes to tabs and splits u can take back";
+        "cmdline.message_secs" (cmdline.message_secs) 3 [1, 600] "seconds",
+            "how long a message stays in the command bar";
+        "keys.window_prefix_ms" (keys.window_prefix_ms) 500 [100, 10000] "ms",
+            "how long Ctrl+W waits for the key that says what to do with splits and windows";
+        "keys.go_prefix_ms" (keys.go_prefix_ms) 1000 [100, 10000] "ms",
+            "how long g waits for the second g (gg)";
+        "keys.yank_prefix_ms" (keys.yank_prefix_ms) 2000 [100, 10000] "ms",
+            "how long y waits for what to copy (yy, yf)";
+        "ui.zoom_step" (ui.zoom_step) 10 [1, 100] "percent",
+            "how much each zoom step changes the page (+ / -) or the browser UI (Ctrl+ / Ctrl-) by";
+        "ui.window_step" (ui.window_step) 40 [1, 2000] "pixels",
+            "how far h/j/k/l move or resize the window in :move and :resize (Shift: a fifth of it, Ctrl: five times)";
+        "ui.sidebar_width" (ui.sidebar_width) 190 [80, 1000] "pixels",
+            "how wide the tab sidebar is (:sidebar), at zoom 100%; never more than half the window";
+        "term.scrollback" (term.scrollback) 5000 [0, 100000] "lines",
+            "how many lines of output each new terminal keeps for scrolling back";
+        "term.notify_after" (term.notify_after) 5 [0, 86400] "seconds",
+            "how long a command must run before it finishing off screen marks its tab (term.notify_done)";
+        "term.blink_stop_after" (term.blink_stop_after) 5 [0, 3600] "seconds",
+            "the terminal cursor stops blinking after this long without typing or output; 0: it never stops";
+        "network.connections" (network.connections) 6 [1, 32] "connections",
+            "how many connections an update or engine download uses at once (network.parallel_downloads)";
+        "updates.check_hours" (updates.check_hours) 6 [1, 720] "hours",
+            "how often the browser checks for an update while it runs (and at launch, if it has been this long)";
         "history.size" (history.size) 300 [1, 100000] "addresses",
             "how many visited addresses are remembered (the oldest go first)";
     }
@@ -1051,6 +1128,15 @@ pub(crate) struct TermConfig {
     /// `:w` saves each terminal's directory and the next launch reopens it there.
     #[serde(default)]
     pub(crate) restore_cwd: Option<bool>,
+    /// Lines of scrollback each new terminal keeps.
+    #[serde(default)]
+    pub(crate) scrollback: Option<u32>,
+    /// Seconds a command must run before finishing off screen marks its tab.
+    #[serde(default)]
+    pub(crate) notify_after: Option<u32>,
+    /// Seconds of quiet before the cursor stops blinking (0: never).
+    #[serde(default)]
+    pub(crate) blink_stop_after: Option<u32>,
 }
 
 /// Location of the config file (plain TOML in the app data dir, beside the session).
