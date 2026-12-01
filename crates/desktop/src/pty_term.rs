@@ -570,8 +570,9 @@ fn osc_cwd(payload: &[u8]) -> Option<String> {
     Some(path)
 }
 
-/// Default scrollback kept per terminal, in lines. Each kept line costs grid
-/// memory for the terminal's lifetime, so heavy multi-terminal users can lower it.
+/// The `term.scrollback` default, for tests. Each kept line costs grid memory for the
+/// terminal's lifetime, so heavy multi-terminal users can lower the setting.
+#[cfg(test)]
 pub const DEFAULT_SCROLLBACK: usize = 5000;
 
 impl PtyTerm {

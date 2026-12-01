@@ -123,7 +123,10 @@ pub(crate) fn install(
             }
             // Blocker off, or a non-web target (`about:`/`data:`/`blob:`) we can't reason
             // about → defer to the other guards; only advance origin for real web pages.
-            if !adblock_on.load(Ordering::Relaxed) || target.is_empty() {
+            if !adblock_on.load(Ordering::Relaxed)
+                || !crate::config::live().setting("adblock.redirect_guard")
+                || target.is_empty()
+            {
                 if !target.is_empty() {
                     *current_site.borrow_mut() = target;
                 }

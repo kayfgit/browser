@@ -269,6 +269,21 @@ impl App {
         ));
     }
 
+    /// `:settings` (and a bare `:set`): every setting, its value and what it does, in
+    /// an engine-free vim tab; `:settings <word>` lists only the matching ones.
+    pub(crate) fn open_settings_page(&mut self, filter: &str) {
+        let lines = settings_lines(&self.config, filter);
+        self.open_pager("browser://settings", vim::TextBuffer::new(lines));
+    }
+
+    /// The settings as plain text, for the `settings` AI action.
+    pub(crate) fn settings_text(&self, filter: &str) -> String {
+        settings_lines(&self.config, filter).join(
+            "
+",
+        )
+    }
+
     pub(crate) fn open_version_page(&mut self) {
         self.open_pager("browser://version", vim::TextBuffer::new(version_lines()));
     }
@@ -568,7 +583,8 @@ const CMD_ROWS: &[(&str, &str, &str)] = &[
     ("downloads", ":downloads · :dl [dir <path>]", "every download asks first (y/Enter saves, n/Esc cancels; programs and installers get a warning) and shows its progress in the status bar · :downloads lists this session's downloads: Enter opens, e shows in folder, d cancels / forgets · dir shows or changes where they're saved (default: your Downloads folder)"),
     ("mute", ":mute · :audio", "toggle muting all page audio/video (live, all tabs)"),
     ("mutetab", ":mutetab [N] · :mt", "mute or unmute one tab (tab N, or this one)"),
-    ("set", ":set [key [on|off|default]]", "list settings, or switch one (no value flips it; key? explains it)"),
+    ("set", ":set [key [on|off|<number>|default]]", "change a setting (no value flips a switch; key? explains it); bare :set lists them"),
+    ("settings", ":settings [word]", "every setting, its value and what it does (only the matching ones with a word)"),
     ("css", ":css", "toggle page styling off/on (live, all tabs)"),
     ("scrollbar", ":scrollbar · :sb", "toggle hiding the pages' scrollbars (live, all tabs)"),
     ("video", ":video [url]", "no url: toggle stripping video/players off pages (live, all tabs); with a url: play it in mpv/vlc"),
@@ -1073,6 +1089,81 @@ pub(crate) fn version_lines() -> Vec<String> {
     lines
 }
 
+/// The `:settings` page: a header, then one block per setting, grouped by table —
+/// `key = value` (marked when changed from the default) and what it does below it.
+/// `filter` keeps the settings whose key or description contains it.
+pub(crate) fn settings_lines(config: &crate::config::Config, filter: &str) -> Vec<String> {
+    use crate::config::{NUMBERS, SETTINGS};
+    let filter = filter.trim().to_lowercase();
+    let mut rows: Vec<(&str, String, String)> = Vec::new();
+    for s in SETTINGS {
+        let default = if s.default { "on" } else { "off" };
+        rows.push((s.key, format!("default {default}"), s.desc.to_string()));
+    }
+    for n in NUMBERS {
+        rows.push((
+            n.key,
+            format!("default {}, {}–{} {}", n.default, n.min, n.max, n.unit),
+            n.desc.to_string(),
+        ));
+    }
+    rows.retain(|(key, _, desc)| {
+        filter.is_empty() || key.contains(&filter) || desc.to_lowercase().contains(&filter)
+    });
+    rows.sort_by_key(|(key, _, _)| key.split('.').next().unwrap_or(key).to_string());
+    let mut out = vec![
+        format!(
+            "settings — :set <key> <value> changes one, :set <key> default resets it ({} shown)",
+            rows.len()
+        ),
+        String::new(),
+    ];
+    let mut table = "";
+    for (key, default, desc) in rows {
+        let t = key.split('.').next().unwrap_or(key);
+        if t != table {
+            if !table.is_empty() {
+                out.push(String::new());
+            }
+            out.push(format!("[{t}]"));
+            table = t;
+        }
+        let value = config.value_text(key).unwrap_or_default();
+        let changed = if config.is_default(key) {
+            ""
+        } else {
+            "  *changed*"
+        };
+        out.push(format!("  {key} = {value}   ({default}){changed}"));
+        out.extend(
+            wrap_words(&desc, 84)
+                .into_iter()
+                .map(|l| format!("      {l}")),
+        );
+    }
+    out
+}
+
+/// `text` broken into lines of at most `width` characters, at spaces (a longer word
+/// gets a line of its own).
+fn wrap_words(text: &str, width: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for word in text.split_whitespace() {
+        if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > width {
+            lines.push(std::mem::take(&mut line));
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    lines
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1265,5 +1356,40 @@ mod tests {
         assert_eq!(lines[2], ""); // blank separator
         assert_eq!(lines[3], "[00:00:09] :bad — error 2");
         assert_eq!(lines[4], "e2");
+    }
+
+    #[test]
+    fn the_settings_page_lists_every_setting_and_filters() {
+        let mut c = crate::config::Config::default();
+        let all = settings_lines(&c, "").join(
+            "
+",
+        );
+        for k in crate::config::SETTING_KEYS {
+            assert!(all.contains(&format!("  {k} = ")), "{k} missing");
+        }
+        assert!(all.contains("[tabs]") && all.contains("[term]"));
+        assert!(!all.contains("*changed*"));
+        c.set_number("tabs.sleep_after", Some(10)).unwrap();
+        let tabs = settings_lines(&c, "sleep").join(
+            "
+",
+        );
+        assert!(tabs.contains("tabs.sleep_after = 10") && tabs.contains("*changed*"));
+        assert!(!tabs.contains("term.ime"));
+        // Descriptions wrap, so the page reads without scrolling sideways.
+        assert!(settings_lines(&c, "")
+            .iter()
+            .all(|l| l.chars().count() <= 100));
+    }
+
+    #[test]
+    fn words_wrap_at_spaces() {
+        assert_eq!(wrap_words("one two three", 7), ["one two", "three"]);
+        assert_eq!(
+            wrap_words("averyveryverylongword x", 5),
+            ["averyveryverylongword", "x"]
+        );
+        assert!(wrap_words("", 10).is_empty());
     }
 }

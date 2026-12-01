@@ -15,6 +15,8 @@
   // navigation that no trusted gesture asked for — see `navguard`. The page side's job is
   // to REPORT that trusted intent (below) so genuine link clicks are allowed, and to
   // neuter popunder `window.open`s. `crossOrigin` backs both.
+  // `adblock.redirect_guard` (sent by the shell as `window.__settings`); on until told.
+  function guardOn() { return !window.__settings || window.__settings.redirectGuard !== false; }
   function crossOrigin(url) {
     try { return new URL(url, document.baseURI).origin !== location.origin; }
     catch (e) { return false; } // unparseable / relative → treat as same-origin (allow)
@@ -78,7 +80,7 @@
   }
   if (_winOpen) {
     window.open = function (u, name, features) {
-      if (state.on && (!u || crossOrigin(u)) && !signInWindow(features)) {
+      if (state.on && guardOn() && (!u || crossOrigin(u)) && !signInWindow(features)) {
         reportPopup(u || 'about:blank');
         return null;
       }

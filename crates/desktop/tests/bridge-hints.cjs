@@ -119,6 +119,16 @@ test('default provider still suppresses the native context menu', () => {
   assert.equal(p.appended.length, 1);
 });
 
+test('with page.context_menu off, the engine keeps its own menu', () => {
+  const p = page();
+  p.window.__settings = { ownMenu: false };
+  let prevented = false;
+  p.button.dispatchEvent({ type: 'contextmenu', preventDefault() { prevented = true; } });
+  p.timers.splice(0).forEach((fn) => fn());
+  assert.equal(prevented, false);
+  assert.equal(p.appended.length, 0);
+});
+
 test('a page with its own right-click menu gets only that menu', () => {
   const p = page();
   // The page's own handler (YouTube's player) cancels the event to show its menu.
@@ -250,9 +260,20 @@ function escapeInField(p) {
   p.button.dispatchEvent({
     type: 'keydown', key: 'Escape', shiftKey: false,
     preventDefault() { prevented = true; }, stopPropagation() { prevented = true; },
+    stopImmediatePropagation() { prevented = true; },
   });
   return { prevented: () => prevented, blurred: () => blurred };
 }
+
+test('with modes.esc_reaches_page off, the page never sees the Esc but Insert still ends', () => {
+  const p = page();
+  p.window.__settings = { escToPage: false };
+  const esc = escapeInField(p);
+  assert.equal(esc.prevented(), true);
+  p.timers.splice(0).forEach((fn) => fn());
+  assert.equal(p.window.__mode, 'normal');
+  assert.deepEqual(p.messages, ['insert-escape']);
+});
 
 test('Esc in Insert reaches the page, then leaves the field and Insert', () => {
   const p = page();
@@ -348,6 +369,14 @@ test('a link dropped on the page opens in a new tab instead of replacing it', ()
   assert.deepEqual(p.messages, ['drop-link:https://example.com/x']);
 });
 
+test('with tabs.drop_links off, a dropped link is left to the page', () => {
+  const p = page();
+  p.window.__settings = { dropLinks: false };
+  const r = linkDrop(p);
+  assert.equal(r.dropPrevented, false);
+  assert.deepEqual(p.messages, []);
+});
+
 test('a drop the page takes, a file, or a drop into a text field is left alone', () => {
   const taken = page();
   linkDrop(taken, { taken: true });
@@ -391,6 +420,13 @@ test('with glance clicks on, a plain link click opens a glance instead of naviga
   const p = page();
   assert.equal(linkClick(p), true);
   assert.ok(p.messages.includes('glance-open:https://example.com/x'));
+});
+
+test('with glance.enabled off, glance clicks follow the link', () => {
+  const p = page();
+  p.window.__settings = { glance: false };
+  assert.equal(linkClick(p), false);
+  assert.ok(!p.messages.some((m) => m.startsWith('glance-open:')));
 });
 
 test('glance clicks leave off, modifier clicks and clicks inside a glance alone', () => {

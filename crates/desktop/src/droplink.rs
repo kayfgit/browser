@@ -87,8 +87,15 @@ fn read_text(data: &IDataObject, format: u16) -> Option<String> {
     }
 }
 
-/// Answer a drag: accept it (as a link) only if it carries one.
+/// Whether links dropped on the window open in a new tab (`tabs.drop_links`). Off, the
+/// window refuses the drag, so the pointer shows it can't be dropped there.
+fn enabled() -> bool {
+    crate::config::live().setting("tabs.drop_links")
+}
+
+/// Answer a drag: accept it (as a link) only if it carries one and dropping links is on.
 fn answer(effect: *mut DROPEFFECT, link: bool) {
+    let link = link && enabled();
     if !effect.is_null() {
         unsafe {
             *effect = if link {
@@ -138,7 +145,7 @@ impl IDropTarget_Impl for DropTarget_Impl {
     ) -> windows::core::Result<()> {
         let link = data.as_ref().and_then(DropTarget::link);
         answer(effect, link.is_some());
-        if let Some(url) = link {
+        if let Some(url) = link.filter(|_| enabled()) {
             let _ = self.proxy.send_event(UserEvent::DroppedLink(url));
         }
         Ok(())

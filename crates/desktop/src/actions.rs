@@ -37,37 +37,6 @@ pub(crate) struct ActionSpec {
     pub(crate) params: &'static [ParamSpec],
 }
 
-/// The [`SETTINGS`](crate::config::SETTINGS) keys, as the `set` action offers them
-/// (a test keeps the two lists equal).
-const SETTING_KEYS: &[&str] = &[
-    "tabs.lazy_load",
-    "tabs.speaker",
-    "tabs.hover_buttons",
-    "tabs.sleep",
-    "tabs.unload",
-    "tabs.hide_when_minimized",
-    "engines.trident",
-    "engines.picker_on_launch",
-    "network.parallel_downloads",
-    "log.focus",
-    "windows.detach",
-    "windows.drag_detach",
-    "cmdline.right_fills_suggestion",
-    "term.mouse_reporting",
-    "term.text_styles",
-    "term.cursor_shape",
-    "term.cursor_blink",
-    "term.clipboard_write",
-    "term.visual_bell",
-    "term.links",
-    "term.search",
-    "term.bundled_conpty",
-    "term.shell_integration",
-    "term.notify_done",
-    "term.kitty_keyboard",
-    "term.ime",
-];
-
 /// Every action the browser exposes through [`App::perform`] — the single list the
 /// command bar, the help page, and the assistant all read from. A param with an
 /// empty `values` list is free text (no fixed choices).
@@ -345,44 +314,31 @@ pub(crate) const ACTIONS: &[ActionSpec] = &[
     },
     ActionSpec {
         name: "set",
-        summary: "Turn one of the browser's optional behaviours on or off. Use for \
-                  requests like 'load all my tabs at startup' (tabs.lazy_load off), \
-                  'hide the speaker icon on tabs' (tabs.speaker off) or 'stop tabs \
-                  growing when I hover them' (tabs.hover_buttons off), 'stop my \
-                  terminal cursor blinking' (term.cursor_blink off).",
+        summary: "Change one of the browser's settings: switch an optional behaviour on                   or off, or set a number (a size, a time, a limit). Use for requests                   like 'load all my tabs at startup' (tabs.lazy_load off), 'hide the                   speaker icon on tabs' (tabs.speaker off), 'stop my terminal cursor                   blinking' (term.cursor_blink off) or 'keep more terminal scrollback'.                   Unless you're sure what a key does, call `settings` first.",
         params: &[
             ParamSpec {
                 name: "key",
-                values: SETTING_KEYS,
+                values: crate::config::SETTING_KEYS,
                 required: true,
-                desc: "tabs.lazy_load: restored tabs load only when first shown. \
-                       tabs.speaker: a speaker on tabs playing sound. \
-                       tabs.hover_buttons: hovering a tab widens it and shows close/mute \
-                       buttons. term.mouse_reporting: terminal programs that read the \
-                       mouse get clicks, drags and the wheel. term.text_styles: terminals \
-                       draw bold, italic, dim, underline and strikethrough. \
-                       term.cursor_shape: the terminal cursor takes the shape programs \
-                       ask for and turns hollow without the keyboard. term.cursor_blink: \
-                       the terminal cursor blinks. term.clipboard_write: terminal \
-                       programs can copy to the clipboard. term.visual_bell: the terminal \
-                       flashes on the bell. term.links: terminal links open in a new tab \
-                       (Ctrl+click, s in copy mode, Ctrl+Shift+O). term.search: / searches a terminal's \
-                       scrollback. term.bundled_conpty: new terminals use the bundled \
-                       Microsoft ConPTY instead of Windows' own console host. \
-                       term.shell_integration: prompt jumps, copying a command's output \
-                       and failed-command marks in terminals. term.notify_done: mark a \
-                       terminal's tab when a long command finishes there. \
-                       term.kitty_keyboard: terminal programs can use the kitty keyboard \
-                       protocol. term.ime: input methods (Japanese/Chinese/Korean IME, the \
-                       emoji panel) type into terminals.",
+                desc: "The setting to change (`settings` lists what each one does).",
             },
             ParamSpec {
                 name: "value",
-                values: &["on", "off", "default"],
+                values: &[],
                 required: true,
-                desc: "on, off, or default (the built-in default, which is on).",
+                desc: "For an on/off setting: on, off or default. For a number setting: a                        whole number in its range, or default.",
             },
         ],
+    },
+    ActionSpec {
+        name: "settings",
+        summary: "List the browser's settings with their current values, defaults and                   what each one does, before changing one with `set` or to answer what                   can be changed. Give a word to list only the matching ones.",
+        params: &[ParamSpec {
+            name: "filter",
+            values: &[],
+            required: false,
+            desc: "Only settings whose key or description contains this word (e.g.                    terminal, tabs, download).",
+        }],
     },
     ActionSpec {
         name: "install_scheme",
@@ -794,6 +750,7 @@ impl App {
                 ))
             }
             "button" => self.change_button(str_arg("do"), str_arg("label"), str_arg("command")),
+            "settings" => Ok(self.settings_text(str_arg("filter"))),
             "docs" => crate::ai::docs(str_arg("topic"))
                 .map(str::to_string)
                 .ok_or_else(|| "no docs on that topic — answer from what you know".into()),
@@ -946,37 +903,69 @@ impl App {
         }
     }
 
-    /// Reset ALL customization to defaults and persist the empty config — the safety
-    /// net behind `:restore` and the `Ctrl+Alt+Shift+R` hook chord. Re-applies every
-    /// config-driven surface live (today: chrome appearance), so a bad theme is undone
-    /// without a restart. Returns the status message.
-    /// `:set <key> [on|off|default]` / the `set` action: change one of the
-    /// [`SETTINGS`](crate::config::SETTINGS), save it and apply it at once. No value
-    /// flips it. Returns what it's now set to.
+    /// `:set <key> [value]` / the `set` action: change one setting (a switch takes
+    /// on/off/default, a number takes a number or default), save it and apply it at
+    /// once. A switch with no value flips; a number with no value says what it is.
+    /// `key?` says what it does. Returns what it's now set to.
     pub(crate) fn apply_setting(&mut self, key: &str, value: &str) -> Result<String, String> {
+        use crate::config::{describe, number_spec, parse_number, parse_switch, switch_spec};
         let key = key.trim();
+        let value = value.trim();
         // `:set tabs.speaker?` (vim's query form): say what it is and what it does.
-        if let Some(key) = key.strip_suffix('?') {
-            let spec = crate::config::SETTINGS
-                .iter()
-                .find(|s| s.key == key)
-                .ok_or_else(|| format!("no setting {key:?}"))?;
-            let on = if self.config.setting(key) {
-                "on"
-            } else {
-                "off"
-            };
-            return Ok(format!("{key} = {on} — {}", spec.desc));
-        }
-        let value = if value.trim().is_empty() {
-            Some(!self.config.setting(key))
-        } else {
-            crate::config::parse_switch(value)?
+        let (key, query) = match key.strip_suffix('?') {
+            Some(k) => (k, true),
+            None => (key, false),
         };
-        self.config.set_setting(key, value)?;
+        let desc = describe(key).ok_or_else(|| crate::config::unknown_key(key))?;
+        let shown = |c: &crate::config::Config| {
+            let v = c.value_text(key).unwrap_or_default();
+            match number_spec(key) {
+                Some(n) => format!("{key} = {v} {}", n.unit),
+                None => format!("{key} = {v}"),
+            }
+        };
+        if query || (value.is_empty() && number_spec(key).is_some()) {
+            let range = number_spec(key)
+                .map(|n| format!(" ({}–{}, default {})", n.min, n.max, n.default))
+                .unwrap_or_default();
+            return Ok(format!("{}{range} — {desc}", shown(&self.config)));
+        }
+        let reset = if let Some(spec) = number_spec(key) {
+            let n = parse_number(spec, value)?;
+            self.config.set_number(key, n)?;
+            n.is_none()
+        } else {
+            debug_assert!(switch_spec(key).is_some());
+            let v = if value.is_empty() {
+                Some(!self.config.setting(key))
+            } else {
+                parse_switch(value)?
+            };
+            self.config.set_setting(key, v)?;
+            v.is_none()
+        };
         crate::config::save(&self.config);
-        // Each takes effect now: lazy loading off loads the remaining tabs, the
-        // strip repaints without the speaker or the hover state.
+        self.apply_live_settings();
+        let now = shown(&self.config);
+        Ok(if reset {
+            format!("{now} (default)")
+        } else {
+            now
+        })
+    }
+
+    /// Make every setting take effect now, after one changed (or `:restore`): lazy
+    /// loading off loads the remaining tabs, the strip repaints without the speaker or
+    /// the hover state, terminals pick up their switches, read tabs re-wrap.
+    pub(crate) fn apply_live_settings(&mut self) {
+        self.apply_global_settings();
+        self.apply_tunables();
+        let js = self.page_settings_js();
+        for tab in &self.tabs {
+            if let Some(view) = tab.webview() {
+                let _ = view.evaluate_script(&js);
+            }
+        }
         if self.frames[self.focused].tab_hover.is_some() {
             self.update_tab_hover(Some(self.frames[self.focused].cursor_pos));
         }
@@ -988,34 +977,51 @@ impl App {
             s.pty.set_cursor_blink(blink);
             s.pty.set_kitty_keyboard(kitty);
         }
+        for tab in &mut self.tabs {
+            if let Some(nr) = tab.native_mut() {
+                nr.dirty = true;
+            }
+        }
         self.window.request_redraw();
-        let on = if self.config.setting(key) {
-            "on"
-        } else {
-            "off"
-        };
-        Ok(match value {
-            None => format!("{key} = {on} (default)"),
-            Some(_) => format!("{key} = {on}"),
-        })
     }
 
-    /// Every setting and its current value, for a bare `:set`.
-    pub(crate) fn settings_summary(&self) -> String {
-        crate::config::SETTINGS
-            .iter()
-            .map(|s| {
-                let on = if self.config.setting(s.key) {
-                    "on"
-                } else {
-                    "off"
-                };
-                format!("{}={on}", s.key)
-            })
-            .collect::<Vec<_>>()
-            .join("  ")
+    /// The settings the page scripts read, as a script that hands them to a document
+    /// (`window.__settings`). Sent to each new document with its ad-blocking state, and
+    /// to every page when a setting changes. A page script treats a missing flag as on.
+    pub(crate) fn page_settings_js(&self) -> String {
+        let flags = [
+            ("glance", "glance.enabled"),
+            ("ownMenu", "page.context_menu"),
+            ("escToPage", "modes.esc_reaches_page"),
+            ("dropLinks", "tabs.drop_links"),
+            ("redirectGuard", "adblock.redirect_guard"),
+        ]
+        .iter()
+        .map(|(name, key)| format!("{name}:{}", self.config.setting(key)))
+        .collect::<Vec<_>>()
+        .join(",");
+        format!("window.__settings={{{flags}}};")
     }
 
+    /// Hand the number settings that live outside the config to what uses them: how
+    /// long a message stays, how many undo steps are kept. At launch and on a change.
+    pub(crate) fn apply_tunables(&mut self) {
+        self.status.timeout = Some(std::time::Duration::from_secs(u64::from(
+            self.config.number("cmdline.message_secs"),
+        )));
+        self.layout_history.steps = self.config.number("undo.steps") as usize;
+    }
+
+    /// Hand the settings that code outside [`App`] reads (the keyboard hook, the
+    /// drop target) to it: at launch and whenever a setting changes.
+    pub(crate) fn apply_global_settings(&self) {
+        crate::config::publish(&self.config);
+    }
+
+    /// Reset ALL customization to defaults and persist the empty config — the safety
+    /// net behind `:restore` and the `Ctrl+Alt+Shift+R` hook chord. Re-applies every
+    /// config-driven surface live, so a bad theme is undone without a restart.
+    /// Returns the status message.
     pub(crate) fn restore_defaults(&mut self) -> String {
         // Reset customization only. Which profile is active (and the scratch state)
         // and the last version seen are state; resetting the theme mustn't move you
@@ -1030,9 +1036,9 @@ impl App {
         crate::config::save(&self.config);
         self.rebuild_theme();
         self.rebuild_term_style();
-        self.refresh_visibility(); // bar height may have changed → reflow content/webviews
-        self.apply_focus_trace();
-        self.window.request_redraw();
+        // Bar height may have changed → reflow content/webviews; every switch and
+        // number is back to its default.
+        self.apply_live_settings();
         "restored default settings".to_string()
     }
 
@@ -1277,6 +1283,7 @@ impl App {
         self.config = crate::config::load();
         self.rebuild_theme();
         self.rebuild_term_style();
+        self.apply_live_settings();
         self.refresh_visibility(); // the bar height may have changed → reflow panes
         self.set_status("config reloaded");
         self.window.request_redraw();
@@ -1707,12 +1714,6 @@ mod tests {
             assert!(alias_rejection(&map, "mk", expansion, false).is_none());
         }
         assert!(alias_rejection(&map, "gh", "open github.com", true).is_none());
-    }
-
-    #[test]
-    fn the_set_action_offers_every_setting() {
-        let keys: Vec<_> = crate::config::SETTINGS.iter().map(|s| s.key).collect();
-        assert_eq!(super::SETTING_KEYS, keys.as_slice());
     }
 
     #[test]

@@ -135,6 +135,8 @@ pub(crate) struct LayoutHistory {
     /// Set while tabs come back that aren't new (undo, redo, `Ctrl+Shift+T`, a session
     /// restore): opening them isn't a change to record.
     pub(crate) paused: bool,
+    /// How many changes are kept (`undo.steps`); 0 until set, read as [`LIMIT`].
+    pub(crate) steps: usize,
 }
 
 /// Whether undoing a change of `kind` closes a tab it created that is `blank` (empty)
@@ -158,8 +160,10 @@ impl LayoutHistory {
             }
         }
         self.undo.push(change);
-        if self.undo.len() > LIMIT {
-            self.undo.remove(0);
+        let max = if self.steps == 0 { LIMIT } else { self.steps };
+        if self.undo.len() > max {
+            let extra = self.undo.len() - max;
+            self.undo.drain(..extra);
         }
     }
 }

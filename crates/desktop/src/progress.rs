@@ -8,7 +8,7 @@
 //! how it ended ([`Transfers::done`]): `✓ Servo installed` or `✗ …` stays in the same
 //! place for [`RESULT_SHOWN`], long enough to see after a long download.
 //!
-//! [`download`] splits a file into 2 MB pieces fetched over [`CONNECTIONS`]
+//! [`download`] splits a file into 2 MB pieces fetched over `network.connections`
 //! connections at once when the server can send parts (`network.parallel_downloads`).
 //! GitHub's release files are held to ~150–250 KB/s per connection on some routes, so
 //! six connections are ~5× faster (Servo: 68 s instead of 363 s). The pieces only
@@ -136,8 +136,6 @@ pub(crate) fn describe(t: &Transfer) -> String {
     }
 }
 
-/// How many connections a split download uses at once.
-pub(crate) const CONNECTIONS: usize = 6;
 /// The size of each piece a split download asks for.
 const PIECE: u64 = 2 * 1024 * 1024;
 /// How many times a piece is tried before the download fails.
@@ -145,11 +143,11 @@ const TRIES: usize = 3;
 /// Larger files aren't split (the whole file is held in memory).
 const SPLIT_LIMIT: u64 = 1024 * 1024 * 1024;
 
-/// How many connections the browser's own downloads use: [`CONNECTIONS`], or one
+/// How many connections the browser's own downloads use: `network.connections`, or one
 /// with `network.parallel_downloads` off.
 pub(crate) fn connections(config: &crate::config::Config) -> usize {
     if config.setting("network.parallel_downloads") {
-        CONNECTIONS
+        config.number("network.connections") as usize
     } else {
         1
     }
@@ -800,7 +798,7 @@ mod tests {
         let c = crate::update::client(900).unwrap();
         let sha = download(&c, &format!("{url}.sha256"), "test", 1, &mut |_, _| {}).unwrap();
         let expected = crate::update::parse_checksum(&String::from_utf8_lossy(&sha)).unwrap();
-        for connections in [CONNECTIONS, 1] {
+        for connections in [6, 1] {
             let started = Instant::now();
             let zip = download(&c, &url, "test", connections, &mut |_, _| {}).unwrap();
             assert_eq!(crate::update::sha256_hex(&zip), expected);

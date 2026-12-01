@@ -126,8 +126,17 @@ impl Downloads {
     }
 
     /// Settle the current question: saving to `path`, or declined (`None`). Returns its id.
+    #[cfg(test)]
     pub(crate) fn settle(&mut self, path: Option<PathBuf>) -> Option<u64> {
-        let id = self.asking.pop_front()?;
+        let id = *self.asking.front()?;
+        self.settle_id(id, path)
+    }
+
+    /// Settle download `id`'s question, wherever it is in the queue (one saved without
+    /// asking while another question is showing).
+    pub(crate) fn settle_id(&mut self, id: u64, path: Option<PathBuf>) -> Option<u64> {
+        let at = self.asking.iter().position(|&a| a == id)?;
+        self.asking.remove(at);
         if let Some(d) = self.get_mut(id) {
             d.state = if path.is_some() {
                 State::Running
@@ -348,6 +357,10 @@ impl crate::App {
             return;
         };
         match &d.state {
+            // `downloads.ask` off: save it now, unless it's a program or installer.
+            State::Asking if !d.risky && !self.config.setting("downloads.ask") => {
+                self.save_download(&d, true)
+            }
             State::Asking => self.ask_next(),
             State::Done if ended => {
                 self.set_status(format!("downloaded {} — :downloads", short(&d.name, 60)))
@@ -372,6 +385,11 @@ impl crate::App {
         let Some(d) = self.downloads.question().cloned() else {
             return;
         };
+        self.save_download(&d, yes);
+    }
+
+    /// Save download `d` to the downloads folder (`yes`), or decline it.
+    fn save_download(&mut self, d: &Download, yes: bool) {
         let dir = self.download_dir();
         let path = if yes {
             match std::fs::create_dir_all(&dir) {
@@ -384,7 +402,7 @@ impl crate::App {
         } else {
             None
         };
-        self.downloads.settle(path.clone());
+        self.downloads.settle_id(d.id, path.clone());
         crate::engines::answer_download(d.id, path.as_deref());
         match &path {
             Some(path) => self.set_status(format!(
@@ -557,6 +575,21 @@ mod tests {
         assert_eq!(d.settle(None), Some(2));
         assert_eq!(d.get(2).unwrap().state, State::Declined);
         assert!(d.question().is_none());
+    }
+
+    #[test]
+    fn a_download_saved_without_asking_leaves_the_question_on_screen() {
+        // `downloads.ask` off saves a plain file while a program's question is showing.
+        let mut d = Downloads::default();
+        ask(&mut d, 1, "setup.exe");
+        ask(&mut d, 2, "notes.pdf");
+        assert_eq!(
+            d.settle_id(2, Some(PathBuf::from("C:/dl/notes.pdf"))),
+            Some(2)
+        );
+        assert_eq!(d.get(2).unwrap().state, State::Running);
+        assert_eq!(d.question().unwrap().name, "setup.exe");
+        assert_eq!(d.settle_id(2, None), None, "already settled");
     }
 
     #[test]

@@ -40,6 +40,14 @@ test('cross-origin window.open is neutered and reported while blocking is on', (
   assert.deepEqual(p.messages, ['popup-blocked:https://ads.test/pop']);
 });
 
+test('adblock.redirect_guard off lets pop-ups through while blocking stays on', () => {
+  const p = page();
+  p.run();
+  p.window.__settings = { redirectGuard: false };
+  assert.notEqual(p.window.open('https://ads.test/pop'), null);
+  assert.deepEqual(p.messages, []);
+});
+
 test('the shell toggle turns the guard off and is passed on to a cosmetic blocker', () => {
   const p = page();
   const cosmetic = [];

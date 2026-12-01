@@ -11,12 +11,6 @@ use crate::hints::HintAct;
 use crate::panes::SplitDir;
 use crate::{clipboard_get, clipboard_set, vim, App, ModeKind, COMMANDS};
 
-/// `:resize` / `:move` step per `h`/`j`/`k`/`l`, in physical pixels; Shift makes it
-/// [`WINDOW_STEP_SMALL`], Ctrl [`WINDOW_STEP_LARGE`].
-const WINDOW_STEP: i32 = 40;
-const WINDOW_STEP_SMALL: i32 = 8;
-const WINDOW_STEP_LARGE: i32 = 200;
-
 impl App {
     pub(crate) fn handle_key(&mut self, key: &KeyEvent) {
         // Alt+Tab straggler: switching INTO the browser can (re)deliver the Tab that
@@ -156,7 +150,7 @@ impl App {
         let prefix = self
             .pending_prefix
             .take()
-            .filter(|(p, at)| at.elapsed() <= p.timeout())
+            .filter(|(p, at)| at.elapsed() <= p.timeout(&self.config))
             .map(|(p, _)| p);
         if prefix == Some(KeyPrefix::Window) {
             let resize = self.modifiers.shift_key();
@@ -414,6 +408,9 @@ impl App {
                 "f" if !self.active_is_term() => self.enter_hint(HintAct::Follow),
                 "s" => self.enter_hint(HintAct::Scroll),
                 // `q` hints open the picked link in a glance over this page.
+                "q" if !self.active_is_term() && !self.config.setting("glance.enabled") => {
+                    self.set_status("glance is switched off — :set glance.enabled on")
+                }
                 "q" if !self.active_is_term() => self.enter_hint(HintAct::Glance),
                 // `z` hints hide the picked part of the page; `Z` brings back the last.
                 "z" if !self.active_is_term() => self.enter_hint(HintAct::Zap),
@@ -672,7 +669,9 @@ impl App {
                 };
             }
         }
-        crate::ai::save_chats(&self.ai_chats);
+        if self.config.setting("ai.save_chats") {
+            crate::ai::save_chats(&self.ai_chats);
+        }
         // Rebuild and park the cursor on whatever slid up into the deleted span.
         let lines = crate::pages::ai_history_lines(&self.ai_chats);
         self.relist_active_pager(lines, Some(lo));
@@ -1219,7 +1218,10 @@ impl App {
     /// an `:open`-style argument from visited history (`open yout`→`open youtube.com`).
     /// Only when in Command mode with the caret at the end and no selection.
     pub(crate) fn command_suggestion(&self) -> Option<String> {
-        if self.mode != ModeKind::Command || !self.cmdline.at_end() {
+        if self.mode != ModeKind::Command
+            || !self.cmdline.at_end()
+            || !self.config.setting("cmdline.suggestions")
+        {
             return None;
         }
         let cmd = self.cmdline.text();
@@ -1249,7 +1251,8 @@ impl App {
                 if !matches!(
                     verb,
                     "open" | "o" | "read" | "research" | "rs" | "nojs" | "tabopen" | "t"
-                ) {
+                ) || !self.config.setting("cmdline.history_suggestions")
+                {
                     return None;
                 }
                 complete_from_history(cmd, rest, self.visited.urls())
@@ -1457,12 +1460,13 @@ impl App {
     /// `:resize` / `:move`: 40px, Shift for fine 8px nudges, Ctrl for 200px jumps.
     /// Matched on the physical key, so Shift (`H`) and Ctrl don't change which key it is.
     fn window_step(&self, key: &KeyEvent) -> Option<(i32, i32)> {
+        let base = self.config.number("ui.window_step") as i32;
         let step = if self.modifiers.control_key() {
-            WINDOW_STEP_LARGE
+            base * 5
         } else if self.modifiers.shift_key() {
-            WINDOW_STEP_SMALL
+            (base / 5).max(1)
         } else {
-            WINDOW_STEP
+            base
         };
         match key.physical_key {
             KeyCode::KeyH => Some((-step, 0)),

@@ -24,8 +24,11 @@ const MSI_ASSET: &str = "browser-x86_64-pc-windows-msvc.msi";
 /// The installer's UpgradeCode (crates/desktop/wix/main.wxs): every version of the
 /// product, per user or per machine, shares it.
 const UPGRADE_CODE: &str = "{48D6537F-B5B7-450F-BB2A-CA44F4275E40}";
-/// How often the browser checks while it runs (and at launch, if longer ago).
-pub(crate) const CHECK_INTERVAL_SECS: u64 = 6 * 60 * 60;
+/// Whether an update check is due: never checked, or the last one (`last`, Unix
+/// seconds) was `hours` ago or more by `now`.
+fn check_due(last: Option<u64>, now: u64, hours: u32) -> bool {
+    last.is_none_or(|at| now.saturating_sub(at) >= u64::from(hours) * 60 * 60)
+}
 /// The address of the tab that shows a new release's notes.
 const UPDATE_URL: &str = "browser://update";
 
@@ -375,11 +378,11 @@ fn spawn_helper(script: &str, msi: &Path) -> Result<(), String> {
     helper.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
-/// Checks every [`CHECK_INTERVAL_SECS`] while the browser runs. The thread only
-/// sleeps; whether to check is decided when its event arrives.
+/// Looks every hour (the shortest `updates.check_hours`) while the browser runs. The
+/// thread only sleeps; whether a check is due is decided when its event arrives.
 pub(crate) fn start_periodic_checks(proxy: tao::event_loop::EventLoopProxy<UserEvent>) {
     std::thread::spawn(move || loop {
-        std::thread::sleep(std::time::Duration::from_secs(CHECK_INTERVAL_SECS));
+        std::thread::sleep(std::time::Duration::from_secs(60 * 60));
         if proxy.send_event(UserEvent::UpdateCheckDue).is_err() {
             return;
         }
@@ -444,23 +447,27 @@ impl App {
         });
     }
 
-    /// The launch check: when the last one was over [`CHECK_INTERVAL_SECS`] ago.
+    /// The launch check: when the last one was `updates.check_hours` ago or more.
     pub(crate) fn check_for_update_at_launch(&mut self) {
-        let now = crate::app::now_epoch();
-        let due = self
-            .config
-            .update_checked_at
-            .is_none_or(|at| now.saturating_sub(at) >= CHECK_INTERVAL_SECS);
-        if self.update_mode() != Mode::Off && due {
+        if self.update_mode() != Mode::Off && self.update_check_due() {
             self.check_for_update(false);
         }
     }
 
     /// The periodic check fired.
     pub(crate) fn on_update_check_due(&mut self) {
-        if self.update_mode() != Mode::Off {
+        if self.update_mode() != Mode::Off && self.update_check_due() {
             self.check_for_update(false);
         }
+    }
+
+    /// Whether the last update check was `updates.check_hours` ago or more (or never).
+    fn update_check_due(&self) -> bool {
+        check_due(
+            self.config.update_checked_at,
+            crate::app::now_epoch(),
+            self.config.number("updates.check_hours"),
+        )
     }
 
     pub(crate) fn on_update_checked(&mut self, release: Result<Release, String>, manual: bool) {
@@ -638,7 +645,7 @@ impl App {
         match after_download(now, self.torn_down) {
             AfterDownload::Stage => {
                 self.staged_update = Some(staged);
-                self.staged_note_until = Some(Instant::now() + crate::status::STATUS_TIMEOUT);
+                self.staged_note_until = Some(Instant::now() + self.status.timeout());
                 self.window.request_redraw();
                 return;
             }
@@ -730,6 +737,19 @@ fn update_note(staged: Option<&str>, shown: bool, available: Option<&str>) -> Op
         (Some(v), _) => shown.then(|| format!("[{v} installs when you quit]")),
         (None, Some(v)) => Some(format!("[{v} available · :update]")),
         (None, None) => None,
+    }
+}
+
+#[cfg(test)]
+mod check_due_tests {
+    #[test]
+    fn a_check_is_due_after_the_set_hours() {
+        let h = 3600;
+        assert!(super::check_due(None, 10 * h, 6));
+        assert!(!super::check_due(Some(5 * h), 10 * h, 6));
+        assert!(super::check_due(Some(4 * h), 10 * h, 6));
+        assert!(super::check_due(Some(9 * h), 10 * h, 1));
+        assert!(!super::check_due(Some(9 * h), 10 * h, 24));
     }
 }
 
@@ -896,8 +916,7 @@ mod tests {
     #[ignore = "downloads the latest release from GitHub"]
     fn the_latest_release_downloads_and_verifies() {
         let release = fetch_latest().expect("GitHub answers");
-        let staged = download(&release, None, crate::progress::CONNECTIONS)
-            .expect("the installer matches its checksum");
+        let staged = download(&release, None, 6).expect("the installer matches its checksum");
         assert!(std::fs::metadata(&staged.msi).unwrap().len() > 1_000_000);
         std::fs::remove_file(staged.msi).unwrap();
     }

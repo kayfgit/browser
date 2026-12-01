@@ -159,7 +159,8 @@ fn on_timer(app: &mut App) {
     }
     // The terminal cursor's blink, including the change that stops it shown.
     if app.term_cursor_blinks()
-        && app.term_blink_at.elapsed() < crate::term::BLINK_TIMEOUT + crate::term::BLINK_HALF
+        && app.term_blink_at.elapsed()
+            < crate::term::blink_stop(&app.config).saturating_add(crate::term::BLINK_HALF)
     {
         app.window.request_redraw();
     }
@@ -611,6 +612,14 @@ fn on_user_event(app: &mut App, event: UserEvent, control_flow: &mut ControlFlow
             }
         }
         // A click on a page control left focus in the page so its menu stays open.
+        // With `modes.page_keeps_keys` off it's treated like a click on the bare page.
+        UserEvent::PageHold if !app.config.setting("modes.page_keeps_keys") => {
+            if app.mode == ModeKind::Normal {
+                app.page_focus_yielded = false;
+                app.page_gesture_at = None;
+                app.reclaim_shell_focus();
+            }
+        }
         UserEvent::PageHold => {
             if app.mode == ModeKind::Normal && app.active_webview().is_some() {
                 app.page_focus_yielded = true;
@@ -619,6 +628,14 @@ fn on_user_event(app: &mut App, event: UserEvent, control_flow: &mut ControlFlow
         }
         // A click landed in a text field: enter Insert so typing goes to the page
         // (and clicking away later drops back to Normal on its own).
+        // With `modes.auto_insert` off the browser keeps the keyboard: `i` enters Insert.
+        UserEvent::PageEdit if !app.config.setting("modes.auto_insert") => {
+            if app.mode == ModeKind::Normal {
+                app.page_focus_yielded = false;
+                app.page_gesture_at = None;
+                app.reclaim_shell_focus();
+            }
+        }
         UserEvent::PageEdit => {
             if app.mode == ModeKind::Normal {
                 app.page_focus_yielded = false;
@@ -629,7 +646,7 @@ fn on_user_event(app: &mut App, event: UserEvent, control_flow: &mut ControlFlow
         UserEvent::LinkHover(href) => {
             // Only the focused tab's hover readout matters; ignore stray reports
             // from a background pane. Empty = the pointer left the link.
-            let next = (!href.is_empty()).then_some(href);
+            let next = (!href.is_empty() && app.config.setting("ui.link_preview")).then_some(href);
             if app.hover_link != next {
                 app.hover_link = next;
                 app.window.request_redraw();
@@ -772,7 +789,14 @@ fn on_user_event(app: &mut App, event: UserEvent, control_flow: &mut ControlFlow
         UserEvent::PopupPane => app.adopt_popups(),
         // Only meaningful from its pop-up's view, which `route_engine_event` handles.
         UserEvent::PopupClosed => {}
-        UserEvent::DroppedLink(url) => app.open_tab(&url, app.nojs, true),
+        UserEvent::DroppedLink(url) if app.config.setting("tabs.drop_links") => {
+            app.open_tab(&url, app.nojs, true)
+        }
+        UserEvent::DroppedLink(_) => {}
+        UserEvent::InsertBlur if app.config.setting("modes.leave_insert_on_blur") => {
+            app.exit_to_normal()
+        }
+        UserEvent::InsertBlur => {}
         UserEvent::GlanceOpen(url) => {
             // From a `q` hint, the page already cleared its badges.
             if app.mode == ModeKind::Hint {
@@ -900,7 +924,13 @@ fn on_user_event(app: &mut App, event: UserEvent, control_flow: &mut ControlFlow
         UserEvent::Redraw => app.window.request_redraw(),
         UserEvent::TermClosed { id } => {
             crate::journal::log("term", format!("terminal {id} exited (its shell ended)"));
-            app.close_term_tab(id)
+            // `term.close_on_exit` off keeps the tab and its output (the `:theme`
+            // editor still closes: its exit is what applies the edit).
+            if app.config.setting("term.close_on_exit") || app.config_edit_term == Some(id) {
+                app.close_term_tab(id)
+            } else {
+                app.set_status("the shell in that terminal ended — x closes its tab");
+            }
         }
         UserEvent::Quit => {
             crate::journal::log("exit", "quit requested by an event");

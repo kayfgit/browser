@@ -81,7 +81,10 @@ pub(crate) fn accelerator(
 /// shell still leaves Insert even when the field sits in an iframe the page script
 /// doesn't cover.
 pub(crate) fn page_sees_too(mode: u8, vk: u32, shift: bool) -> bool {
-    mode == MODE_INSERT && vk == VK_ESCAPE && !shift
+    mode == MODE_INSERT
+        && vk == VK_ESCAPE
+        && !shift
+        && crate::config::live().setting("modes.esc_reaches_page")
 }
 
 /// With `BROWSER_KEY_DEBUG` set, append a line to `%TEMP%\browser-keys.log`: every
@@ -248,6 +251,17 @@ mod tests {
         // Esc in Insert also reaches the page (closing its popup); nothing else is shared.
         assert!(page_sees_too(MODE_INSERT, ESC, false));
         assert!(!page_sees_too(MODE_NORMAL_WEB, ESC, false));
+        // `modes.esc_reaches_page` off keeps it from the page; the shell still leaves.
+        let mut off = crate::config::Config::default();
+        off.set_setting("modes.esc_reaches_page", Some(false))
+            .unwrap();
+        crate::config::publish(&off);
+        assert!(!page_sees_too(MODE_INSERT, ESC, false));
+        assert!(matches!(
+            accelerator(MODE_INSERT, ESC, false, false, false),
+            Some(UserEvent::InsertEscape)
+        ));
+        crate::config::publish(&crate::config::Config::default());
         assert!(!page_sees_too(MODE_PASSTHROUGH, ESC, true));
         assert!(accelerator(MODE_OTHER, ESC, false, false, false).is_none());
     }

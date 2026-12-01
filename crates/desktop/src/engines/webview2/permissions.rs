@@ -31,6 +31,10 @@ pub(crate) fn install(webview: &WebView, proxy: EventLoopProxy<UserEvent>) {
     };
     let handler = PermissionRequestedEventHandler::create(Box::new(move |_, args| {
         let Some(args) = args else { return Ok(()) };
+        // `page.permission_prompts` off: leave the request alone, so Edge's own pop-up asks.
+        if !crate::config::live().setting("page.permission_prompts") {
+            return Ok(());
+        }
         let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
         unsafe { args.PermissionKind(&mut kind) }?;
         let mut p = PWSTR::null();

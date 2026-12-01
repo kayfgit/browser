@@ -11,7 +11,7 @@ use crate::blocklist::AD_HOSTS;
 use crate::chrome::TabButton;
 use crate::panes::{PaneNode, PaneRect, FOCUS_BORDER};
 use crate::term::TermSession;
-use crate::{read_view, session, vim, App, ModeKind, UserEvent, CLOSED_CAP, RESEARCH_JS};
+use crate::{read_view, session, vim, App, ModeKind, UserEvent, RESEARCH_JS};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -646,8 +646,10 @@ impl App {
             return;
         };
         self.closed_tabs.push(closed);
-        if self.closed_tabs.len() > CLOSED_CAP {
-            self.closed_tabs.remove(0);
+        let cap = self.config.number("tabs.closed_kept") as usize;
+        if self.closed_tabs.len() > cap {
+            let extra = self.closed_tabs.len() - cap;
+            self.closed_tabs.drain(..extra);
         }
     }
 

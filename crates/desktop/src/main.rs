@@ -110,17 +110,11 @@ use term::program_exists;
 const BAR_H: u32 = 28;
 /// Height of the top tab bar at zoom 1.0 (only shown with ≥1 tab open).
 const TAB_BAR_H: u32 = 24;
-/// Width of the vertical tab sidebar (`:sidebar`) at zoom 1.0.
-const SIDEBAR_W: u32 = 190;
 /// Native chrome font size in px at zoom 1.0.
 const BASE_PX: f32 = 17.0;
 /// Global zoom bounds and step.
 const ZOOM_MIN: f64 = 0.5;
 const ZOOM_MAX: f64 = 3.0;
-const ZOOM_STEP: f64 = 0.1;
-
-/// How many recently-closed tabs to remember for `U` / Ctrl+Shift+T (reopen).
-const CLOSED_CAP: usize = 20;
 
 /// Left/right padding (px) inside a native terminal tab's content area.
 const TERM_PAD: i32 = 4;
@@ -158,8 +152,18 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
-    // The diagnostic log, before anything that could crash (see `journal`).
-    journal::init();
+    // The diagnostic log, before anything that could crash (see `journal`). Its own
+    // settings are read straight from the file: nothing else is set up yet.
+    {
+        let early = config::load();
+        journal::init(
+            early.setting("log.enabled"),
+            journal::Retention {
+                days: u64::from(early.number("log.keep_days")),
+                bytes: u64::from(early.number("log.keep_mb")) * 1024 * 1024,
+            },
+        );
+    }
 
     // Give this process a single explicit AppUserModelID *before* anything is
     // spawned. Child processes inherit it at creation time, so every descendant —
@@ -234,6 +238,9 @@ fn main() -> Result<()> {
         cfg.scratch = true;
         cfg.scratch_return = cfg.profile.take();
     }
+    // Before any window or engine exists: code outside the shell (the keyboard hook,
+    // engine callbacks, the engine's start-up arguments) reads settings from here.
+    config::publish(&cfg);
     // A page to open (a link from another app) still restores the session around it;
     // only a `:command` argument starts empty.
     let restore = if cli_arg.as_deref().is_none_or(external::acceptable) && !is_test {
@@ -257,7 +264,15 @@ fn main() -> Result<()> {
         );
         let loaded = path.as_deref().and_then(session::load_from);
         session::log_load("launch", path.as_deref(), loaded.as_ref());
-        loaded
+        if cfg.setting("session.restore_on_launch") {
+            loaded
+        } else {
+            journal::log(
+                "launch",
+                "session.restore_on_launch is off: no tabs reopened",
+            );
+            loaded.map(session::Session::without_tabs)
+        }
     } else {
         journal::log(
             "launch",
@@ -375,7 +390,6 @@ fn main() -> Result<()> {
         pane_move_orig: None,
         active_pane_is_webview: false,
         background_webview_visible: false,
-        term_scrollback: pty_term::DEFAULT_SCROLLBACK,
         term_style: pty_term::TermStyle::default(),
         term_painter: None,
         nav_replaying: false,
@@ -436,7 +450,9 @@ fn main() -> Result<()> {
     if !cli_scratch && !is_test {
         if let Some(note) = news::note_launch(&mut app.config.seen_version) {
             config::save(&app.config);
-            app.set_status(note);
+            if app.config.setting("updates.whats_new_notice") {
+                app.set_status(note);
+            }
         }
         // Once: say that this early build logs nearly everything (README has the list).
         if !app.config.logging_notice_seen {
@@ -470,6 +486,8 @@ fn main() -> Result<()> {
 
     // Trace where the keyboard goes (the `log.focus` setting).
     app.apply_focus_trace();
+    app.apply_global_settings();
+    app.apply_tunables();
 
     window.request_redraw();
 

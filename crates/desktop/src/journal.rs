@@ -11,7 +11,8 @@
 //!
 //! Files live in `%LOCALAPPDATA%\browser\data\logs` as
 //! `browser-<date>_<time>-pid<pid>.log`, with any crash dump beside it as `.dmp`.
-//! Logs older than [`KEEP_DAYS`] go, and the folder stays under [`KEEP_BYTES`].
+//! Logs older than `log.keep_days` go, and the folder stays under `log.keep_mb`
+//! (see [`Retention`]); `log.enabled` off writes no log at all.
 //!
 //! Each line is `YYYY-MM-DD HH:MM:SS.mmm [area] message`, written straight to the
 //! file (no buffering), so everything up to a crash is on disk. A launch whose log
@@ -21,10 +22,12 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-/// Logs older than this many days are deleted at launch.
-pub(crate) const KEEP_DAYS: u64 = 14;
-/// The logs folder is kept under this many bytes (newest kept, crash dumps included).
-pub(crate) const KEEP_BYTES: u64 = 200 * 1024 * 1024;
+/// How long logs are kept: older than `days` are deleted at launch, and the folder is
+/// kept under `bytes` (newest kept, crash dumps included).
+pub(crate) struct Retention {
+    pub(crate) days: u64,
+    pub(crate) bytes: u64,
+}
 
 struct Journal {
     file: Mutex<std::fs::File>,
@@ -44,9 +47,14 @@ pub(crate) fn current_path() -> Option<PathBuf> {
 }
 
 /// Open this launch's log file, catch panics and native crashes into it, and prune
-/// old logs in the background. Call once, first thing in `main`.
-pub(crate) fn init() {
+/// old logs in the background. Call once, first thing in `main`. With `enabled` off
+/// (`log.enabled`) no log is written; old ones are still pruned.
+pub(crate) fn init(enabled: bool, keep: Retention) {
     let Some(dir) = dir() else { return };
+    if !enabled {
+        std::thread::spawn(move || prune(&dir, None, &keep));
+        return;
+    }
     let _ = std::fs::create_dir_all(&dir);
     let stem = format!(
         "browser-{}-pid{}",
@@ -68,7 +76,7 @@ pub(crate) fn init() {
     install_panic_hook();
     #[cfg(windows)]
     crash::install(dir.join(format!("{stem}.dmp")));
-    std::thread::spawn(move || prune(&dir, &path));
+    std::thread::spawn(move || prune(&dir, Some(&path), &keep));
 }
 
 /// Which browser window the entries being written are about (1-based), or 0 while
@@ -145,14 +153,14 @@ fn install_panic_hook() {
 }
 
 /// Delete what [`prune_plan`] picks, never this launch's own log.
-fn prune(dir: &Path, current: &Path) {
+fn prune(dir: &Path, current: Option<&Path>, keep: &Retention) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     let now = std::time::SystemTime::now();
     let files: Vec<(PathBuf, u64, u64)> = entries
         .flatten()
-        .filter(|e| e.path() != current)
+        .filter(|e| Some(e.path().as_path()) != current)
         .filter_map(|e| {
             let meta = e.metadata().ok()?;
             if !meta.is_file() {
@@ -165,8 +173,11 @@ fn prune(dir: &Path, current: &Path) {
             Some((e.path(), age, meta.len()))
         })
         .collect();
-    let budget = KEEP_BYTES.saturating_sub(std::fs::metadata(current).map_or(0, |m| m.len()));
-    for path in prune_plan(&files, KEEP_DAYS * 86_400, budget) {
+    let own = current
+        .and_then(|c| std::fs::metadata(c).ok())
+        .map_or(0, |m| m.len());
+    let budget = keep.bytes.saturating_sub(own);
+    for path in prune_plan(&files, keep.days * 86_400, budget) {
         let _ = std::fs::remove_file(path);
     }
 }
@@ -340,8 +351,30 @@ mod crash {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_line, prune_plan, with_window};
+    use super::{format_line, prune, prune_plan, with_window, Retention};
     use std::path::PathBuf;
+
+    #[test]
+    fn with_logging_off_old_logs_are_still_pruned_to_the_budget() {
+        let dir = std::env::temp_dir().join(format!("browser-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["a.log", "b.log", "c.log"] {
+            std::fs::write(dir.join(name), [0u8; 100]).unwrap();
+        }
+        // No log of its own this launch (`log.enabled` off), a 150-byte budget.
+        prune(
+            &dir,
+            None,
+            &Retention {
+                days: 14,
+                bytes: 150,
+            },
+        );
+        let left = std::fs::read_dir(&dir).unwrap().count();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(left, 1);
+    }
 
     #[test]
     fn with_several_windows_a_line_says_which_one() {

@@ -14,6 +14,9 @@
   window.__shellBridge = document;
   if (typeof window.__mode === 'undefined') window.__mode = 'normal';
   function post(m) { window.__post(m); }
+  // The shell's settings this page acts on (`window.__settings`, sent with each new
+  // document and whenever one changes). A flag not sent yet reads as on.
+  function setting(name) { return !window.__settings || window.__settings[name] !== false; }
   function editable(el) {
     if (!el) return false;
     var tag = el.tagName;
@@ -48,6 +51,8 @@
       // Once the page has handled it, the field is left as well — blurred, so its caret
       // and any focus-bound UI go away — and the shell takes the keyboard back.
       if (e.key === 'Escape' && !e.shiftKey) {
+        // `modes.esc_reaches_page` off: the page never sees the Esc that leaves Insert.
+        if (!setting('escToPage')) { e.preventDefault(); e.stopImmediatePropagation(); }
         setTimeout(function () {
           if (window.__mode !== 'insert') return;
           // Normal before the blur, so the focusout below doesn't report a second exit.
@@ -244,7 +249,7 @@
   // Ctrl+click keeps its usual meaning), and not in passthrough, where the page owns
   // everything.
   function glanceClick(e) {
-    if (!window.__glanceClicks || window.__glanceInGlance) return;
+    if (!window.__glanceClicks || window.__glanceInGlance || !setting('glance')) return;
     if (!e.isTrusted || e.button !== 0 || e.defaultPrevented) return;
     if (e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return;
     if (window.__mode === 'passthrough') return;
@@ -286,7 +291,7 @@
       }
     });
     window.addEventListener('drop', function (e) {
-      if (e.defaultPrevented || !linkDrag(e)) return;
+      if (e.defaultPrevented || !linkDrag(e) || !setting('dropLinks')) return;
       var url = droppedLink(e.dataTransfer);
       if (!url) return;
       e.preventDefault();
@@ -374,7 +379,7 @@
   var __ctxMenu = null;
   function ctxClose() { if (__ctxMenu) { __ctxMenu.remove(); __ctxMenu = null; } }
   document.addEventListener('contextmenu', function (e) {
-    if (window.__shellNativeContextMenu) return;
+    if (window.__shellNativeContextMenu || !setting('ownMenu')) return;
     // A page with its own right-click menu (YouTube's player) says so by cancelling the
     // event in its handler, which runs after this one; then only its menu should show.
     // Note whether it does, cancel the broken native menu ourselves either way, and
@@ -400,7 +405,7 @@
     var href = (a && a.href && !/^javascript:/i.test(a.href)) ? a.href : null;
     if (href) {
       items.push(['Open in new tab', 'hint-open:' + href]);
-      items.push(['Open in glance', 'glance-open:' + href]);
+      if (setting('glance')) items.push(['Open in glance', 'glance-open:' + href]);
       items.push(['Copy link address', 'clip:' + href]);
     }
     var img = e.target && e.target.closest ? e.target.closest('img[src]') : null;

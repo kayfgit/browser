@@ -12,6 +12,9 @@ const SEARCH_LIMIT: usize = 500;
 impl App {
     /// Expand a `!key` in an open/search target, with the user's changes applied.
     pub(crate) fn expand_bang(&self, target: &str) -> Option<String> {
+        if !self.config.setting("cmdline.bangs") {
+            return None;
+        }
         browser_core::expand_bang_with(target, &self.config.bangs)
     }
 

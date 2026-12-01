@@ -18,28 +18,7 @@ use crate::pages::{now_hms, Level, LogEntry, LOG_CAP};
 use crate::panes::{PaneNode, PaneRect};
 use crate::status::Tone;
 use crate::tabs::{NativeRead, Tab};
-use crate::{
-    read_view, session, BAR_H, BASE_PX, SIDEBAR_W, TAB_BAR_H, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP,
-};
-
-/// How long the `Ctrl+W` pane prefix stays armed for its follow-up key. Past this a
-/// stale prefix is dropped and the next key is handled normally, so a forgotten
-/// `Ctrl+W` can't hijack an unrelated keypress later. (150ms is too tight for the
-/// deliberate release-Ctrl-then-Shift+key chord — a missed window would fire the raw
-/// key, e.g. `H` = history-back — so this is a hair longer.)
-pub(crate) const WINDOW_PREFIX_TIMEOUT: Duration = Duration::from_millis(500);
-
-/// How long the `y` yank prefix stays armed before a stray `y` is forgotten. Much
-/// longer than [`WINDOW_PREFIX_TIMEOUT`]: that one is a modifier chord you finish in
-/// one motion, while `yf`/`yy` are two ordinary letters, and the second is often typed
-/// after a beat of looking at the page. Bounded anyway so a forgotten `y` can't eat a
-/// later key — and the command bar shows the prefix while it's live.
-pub(crate) const YANK_PREFIX_TIMEOUT: Duration = Duration::from_millis(2000);
-
-/// How long a lone `g` waits for the second `g` of `gg` (jump to top) — vim's own
-/// default `timeoutlen`. A stale `g` is dropped so it can't turn a much later `g`
-/// into a jump.
-pub(crate) const GO_PREFIX_TIMEOUT: Duration = Duration::from_millis(1000);
+use crate::{read_view, session, BAR_H, BASE_PX, TAB_BAR_H, ZOOM_MAX, ZOOM_MIN};
 
 /// A Normal-mode prefix key waiting for the key that completes it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -58,12 +37,13 @@ pub(crate) enum KeyPrefix {
 impl KeyPrefix {
     /// How long the prefix stays armed; a stale one is dropped so it can't eat a
     /// later key.
-    pub(crate) fn timeout(self) -> Duration {
-        match self {
-            KeyPrefix::Window => WINDOW_PREFIX_TIMEOUT,
-            KeyPrefix::Yank => YANK_PREFIX_TIMEOUT,
-            KeyPrefix::Go => GO_PREFIX_TIMEOUT,
-        }
+    pub(crate) fn timeout(self, config: &crate::config::Config) -> Duration {
+        let key = match self {
+            KeyPrefix::Window => "keys.window_prefix_ms",
+            KeyPrefix::Yank => "keys.yank_prefix_ms",
+            KeyPrefix::Go => "keys.go_prefix_ms",
+        };
+        Duration::from_millis(u64::from(config.number(key)))
     }
 }
 
@@ -92,6 +72,9 @@ pub(crate) enum UserEvent {
     },
     /// Leave insert/passthrough: move focus from the page back to the shell.
     ExitToNormal,
+    /// Focus left the field being typed in: leaves Insert unless
+    /// `modes.leave_insert_on_blur` is off.
+    InsertBlur,
     /// Esc in Insert, seen by the engine's key hook — which lets the page have it too,
     /// so whatever the page tied to the field (a search popup) closes. Leaving Insert
     /// takes keyboard focus off the page, and done at once that drops the Esc before
@@ -561,7 +544,7 @@ pub(crate) struct App {
     pub(crate) left_passthrough_at: Option<Instant>,
     /// When the terminal cursor's blink cycle last restarted: typing, output and
     /// focus restart it with the cursor showing, and it stops blinking (stays shown)
-    /// [`BLINK_TIMEOUT`](crate::term::BLINK_TIMEOUT) after.
+    /// `term.blink_stop_after` seconds after (see [`crate::term::blink_stop`]).
     pub(crate) term_blink_at: Instant,
     /// Visited URLs with their visit times, most recent first. Drives command-bar
     /// autocomplete for `:open <partial>` and `:history`; persisted in the session.
@@ -627,9 +610,6 @@ pub(crate) struct App {
     /// pane. It can still steal focus on a stray click, but that's rare — a slow
     /// (1 s) backstop tier is enough, so a focused native pane stays near-idle.
     pub(crate) background_webview_visible: bool,
-    /// Scrollback lines kept per terminal (memory scales with it; see
-    /// [`pty_term::DEFAULT_SCROLLBACK`](crate::pty_term::DEFAULT_SCROLLBACK)).
-    pub(crate) term_scrollback: usize,
     /// The live `:te` terminal style (fg/bg + ANSI palette), resolved from
     /// `config.term` by [`rebuild_term_style`](Self::rebuild_term_style).
     pub(crate) term_style: crate::pty_term::TermStyle,
@@ -787,7 +767,10 @@ impl App {
     pub(crate) fn chrome_hidden(&self) -> bool {
         match self.mode {
             ModeKind::Normal => {
-                self.hud_hidden || (self.frames[self.focused].fs_from_page && self.is_fullscreen())
+                self.hud_hidden
+                    || (self.frames[self.focused].fs_from_page
+                        && self.is_fullscreen()
+                        && self.config.setting("ui.page_fullscreen_hides_bars"))
             }
             ModeKind::Insert | ModeKind::Hint | ModeKind::Caret => self.hud_hidden,
             _ => false,
@@ -809,7 +792,8 @@ impl App {
         if !self.theme.sidebar || self.entries.is_empty() || self.chrome_hidden() {
             0
         } else {
-            self.scaled(SIDEBAR_W).min(self.inner().0 / 2)
+            self.scaled(self.config.number("ui.sidebar_width"))
+                .min(self.inner().0 / 2)
         }
     }
 
@@ -1010,8 +994,13 @@ impl App {
 
     // --- zoom -----------------------------------------------------------------
 
+    /// One zoom step (`ui.zoom_step`), as a factor (10% → 0.1).
+    fn zoom_step(&self) -> f64 {
+        f64::from(self.config.number("ui.zoom_step")) / 100.0
+    }
+
     pub(crate) fn zoom_by(&mut self, steps: i32) {
-        self.set_zoom(self.zoom + steps as f64 * ZOOM_STEP);
+        self.set_zoom(self.zoom + steps as f64 * self.zoom_step());
     }
 
     pub(crate) fn zoom_reset(&mut self) {
@@ -1043,7 +1032,7 @@ impl App {
     }
 
     pub(crate) fn content_zoom_by(&mut self, steps: i32) {
-        self.set_content_zoom(self.content_zoom + steps as f64 * ZOOM_STEP);
+        self.set_content_zoom(self.content_zoom + steps as f64 * self.zoom_step());
     }
 
     pub(crate) fn content_zoom_reset(&mut self) {
@@ -1383,7 +1372,10 @@ impl App {
 
     /// Record a visited URL for autocomplete and `:history`, stamped now.
     pub(crate) fn record_history(&mut self, url: &str) {
-        self.visited.record(url, now_epoch());
+        if self.config.setting("history.record") {
+            let cap = self.config.number("history.size") as usize;
+            self.visited.record(url, now_epoch(), cap);
+        }
     }
 
     pub(crate) fn resize_window(&self, dw: i32, dh: i32) {
@@ -1524,7 +1516,9 @@ impl App {
     pub(crate) fn set_page_fullscreen(&mut self, on: bool) {
         use tao::window::Fullscreen;
         if on {
-            if !self.is_fullscreen() {
+            // `ui.page_fullscreen` off: the page fills its own pane and the window
+            // stays as it is.
+            if !self.is_fullscreen() && self.config.setting("ui.page_fullscreen") {
                 self.window
                     .set_fullscreen(Some(Fullscreen::Borderless(None)));
                 self.frames[self.focused].fs_from_page = true;
@@ -1619,7 +1613,7 @@ impl App {
     /// inputs (a lone number, a URL, a command) don't show a spurious result.
     pub(crate) fn math_preview(&self) -> Option<String> {
         let line = self.cmdline.text().trim();
-        if !line.contains(['+', '-', '*', '/', '%', '^']) {
+        if !self.config.setting("cmdline.math") || !line.contains(['+', '-', '*', '/', '%', '^']) {
             return None;
         }
         browser_core::math_eval(line).map(format_number)
@@ -1784,7 +1778,11 @@ impl App {
             live_to_saved[i] = Some(tabs.len());
             // A terminal remembers its shell's working directory (OSC report or
             // live process read — see TermSession::cwd) so restore reopens it there.
-            let cwd = tab.term().and_then(|s| s.cwd()).unwrap_or_default();
+            let cwd = tab
+                .term()
+                .filter(|_| self.config.setting("term.restore_cwd"))
+                .and_then(|s| s.cwd())
+                .unwrap_or_default();
             tabs.push(session::SavedTab {
                 provider: tab.provider().unwrap_or("webview2").into(),
                 kind: kind.to_string(),
@@ -1909,7 +1907,11 @@ impl App {
             let before = self.tabs.len();
             // Each restored tab is a NEW tab (push), so they don't replace each other.
             match tab.kind.as_str() {
-                "term" => self.open_terminal_at((!tab.cwd.is_empty()).then_some(&tab.cwd)),
+                "term" => {
+                    let cwd = (!tab.cwd.is_empty() && self.config.setting("term.restore_cwd"))
+                        .then_some(tab.cwd.as_str());
+                    self.open_terminal_at(cwd)
+                }
                 "read" => self.start_read(&tab.url, false, true),
                 _ => self.restore_web_tab(tab),
             }

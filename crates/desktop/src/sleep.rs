@@ -1,9 +1,9 @@
 //! Auto-sleep for background web tabs, in two steps, like Edge and Chrome:
 //!
-//! 1. **Sleep** (`tabs.sleep`, after [`DEFAULT_SLEEP_MINS`]): a tab that hasn't been
+//! 1. **Sleep** (`tabs.sleep`, after `tabs.sleep_after` minutes): a tab that hasn't been
 //!    on screen for a while is suspended — its scripts and timers stop and its engine
 //!    drops caches. Nothing is lost: showing it again wakes it exactly as it was.
-//! 2. **Unload** (`tabs.unload`, after [`DEFAULT_UNLOAD_MINS`]): a tab hidden much
+//! 2. **Unload** (`tabs.unload`, after `tabs.unload_after` minutes): a tab hidden much
 //!    longer gives its view back entirely (its page process exits) and becomes the
 //!    same [`TabContent::Unloaded`] placeholder a restored session uses, so it
 //!    reloads from its address the next time you look at it.
@@ -25,10 +25,6 @@ use crate::layout::TabId;
 use crate::tabs::TabContent;
 use crate::App;
 
-/// Minutes a tab stays off screen before it sleeps, unless `[tabs] sleep_after` says otherwise.
-pub(crate) const DEFAULT_SLEEP_MINS: u32 = 5;
-/// Minutes a tab stays off screen before it's unloaded, unless `[tabs] unload_after` says otherwise.
-pub(crate) const DEFAULT_UNLOAD_MINS: u32 = 120;
 /// A tab that's due but held awake (it's playing sound) is looked at again this often,
 /// not on every loop turn.
 const RECHECK: Duration = Duration::from_secs(30);
@@ -115,16 +111,14 @@ pub(crate) fn policy(config: &crate::config::Config) -> Policy {
     if let Some(p) = test_override() {
         return p;
     }
-    let mins = |m: Option<u32>, default: u32| {
-        Duration::from_secs(u64::from(m.unwrap_or(default).max(1)) * 60)
-    };
+    let mins = |key: &str| Duration::from_secs(u64::from(config.number(key).max(1)) * 60);
     Policy {
         sleep_after: config
             .setting("tabs.sleep")
-            .then(|| mins(config.tabs.sleep_after, DEFAULT_SLEEP_MINS)),
+            .then(|| mins("tabs.sleep_after")),
         unload_after: config
             .setting("tabs.unload")
-            .then(|| mins(config.tabs.unload_after, DEFAULT_UNLOAD_MINS)),
+            .then(|| mins("tabs.unload_after")),
     }
 }
 
