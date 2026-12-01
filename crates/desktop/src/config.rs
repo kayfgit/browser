@@ -224,6 +224,9 @@ pub(crate) struct UiConfig {
     /// Width of the tab sidebar (`:sidebar`), in pixels at zoom 1.
     #[serde(default)]
     pub(crate) sidebar_width: Option<u32>,
+    /// The address of the link under the pointer shows at the right of the bar.
+    #[serde(default)]
+    pub(crate) link_preview: Option<bool>,
 }
 
 /// The `[keys]` table: how long a key that starts a two-key command waits.
@@ -551,6 +554,8 @@ settings! {
             "a page going fullscreen (a video's fullscreen button) makes the window fullscreen; off: the page fills its pane and the window stays as it is";
         "ui.page_fullscreen_hides_bars" (ui.page_fullscreen_hides_bars) true,
             "while a page has made the window fullscreen, the tab strip and command bar hide";
+        "ui.link_preview" (ui.link_preview) true,
+            "the address of the link under the pointer shows at the right of the command bar";
         "glance.enabled" (glance.enabled) true,
             "glance can open links in a card over the page: q hints, the right-click entry and :glance <url> (see also :glance clicks)";
         "modes.auto_insert" (modes.auto_insert) true,

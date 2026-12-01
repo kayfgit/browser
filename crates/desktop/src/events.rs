@@ -646,7 +646,7 @@ fn on_user_event(app: &mut App, event: UserEvent, control_flow: &mut ControlFlow
         UserEvent::LinkHover(href) => {
             // Only the focused tab's hover readout matters; ignore stray reports
             // from a background pane. Empty = the pointer left the link.
-            let next = (!href.is_empty()).then_some(href);
+            let next = (!href.is_empty() && app.config.setting("ui.link_preview")).then_some(href);
             if app.hover_link != next {
                 app.hover_link = next;
                 app.window.request_redraw();
