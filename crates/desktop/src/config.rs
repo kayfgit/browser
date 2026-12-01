@@ -146,6 +146,12 @@ pub(crate) struct Config {
     /// Saving and restoring the open tabs (the `[session]` table).
     #[serde(default)]
     pub(crate) session: SessionConfig,
+    /// The `:ai` assistant (the `[ai]` table).
+    #[serde(default)]
+    pub(crate) ai: AiConfig,
+    /// Updates (the `[updates]` table).
+    #[serde(default)]
+    pub(crate) updates: UpdatesConfig,
 }
 
 /// The `[downloads]` table.
@@ -248,6 +254,40 @@ pub(crate) struct LogConfig {
     /// Which app is in front and which window holds the keyboard (`focus_trace`).
     #[serde(default)]
     pub(crate) focus: Option<bool>,
+    /// The diagnostic log is written at all (from the next launch).
+    #[serde(default)]
+    pub(crate) enabled: Option<bool>,
+    /// Days a launch's log is kept.
+    #[serde(default)]
+    pub(crate) keep_days: Option<u32>,
+    /// Megabytes the logs folder is kept under.
+    #[serde(default)]
+    pub(crate) keep_mb: Option<u32>,
+}
+
+/// The `[ai]` table: the `:ai` assistant.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(crate) struct AiConfig {
+    /// A rate-limited request waits the time Groq asks and carries on by itself.
+    #[serde(default)]
+    pub(crate) wait_on_rate_limit: Option<bool>,
+    /// Answers are rendered as markdown.
+    #[serde(default)]
+    pub(crate) markdown: Option<bool>,
+    /// Chats are saved for `:aihist`.
+    #[serde(default)]
+    pub(crate) save_chats: Option<bool>,
+    /// How many chats are kept.
+    #[serde(default)]
+    pub(crate) chats_kept: Option<u32>,
+}
+
+/// The `[updates]` table (how updates install is `update_mode`, `:update`).
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(crate) struct UpdatesConfig {
+    /// The first launch after an update says so and points at `:news`.
+    #[serde(default)]
+    pub(crate) whats_new_notice: Option<bool>,
 }
 
 /// The `[windows]` table: detached windows (`:detach`).
@@ -313,6 +353,9 @@ pub(crate) struct EnginesConfig {
     /// The engine picker opens once, on the first launch that has it.
     #[serde(default)]
     pub(crate) picker_on_launch: Option<bool>,
+    /// After an update, an installed Servo is fetched again for the new version.
+    #[serde(default)]
+    pub(crate) servo_follows_updates: Option<bool>,
 }
 
 /// The `[tabs]` table. Unset fields take their [`SETTINGS`] default (all on).
@@ -489,6 +532,18 @@ settings! {
             "Trident (Internet Explorer 11's engine, for testing old sites) can open pages: :engine trident; also :engine install trident / remove trident";
         "engines.picker_on_launch" (engines.picker_on_launch) true,
             "the engine picker (choose Servo / Trident) opens once on the first launch that has it; :engine pick opens it any time";
+        "engines.servo_follows_updates" (engines.servo_follows_updates) true,
+            "after the browser updates, an installed Servo is downloaded again for the new version (Servo only works with its own version; off: it stops working until :engine install servo)";
+        "updates.whats_new_notice" (updates.whats_new_notice) true,
+            "the first launch after an update says so in the bar and points at :news";
+        "ai.wait_on_rate_limit" (ai.wait_on_rate_limit) true,
+            "when Groq's free tier says to slow down, :ai waits the time it asks (up to about a minute, three times) and carries on by itself; off: the request stops with the error";
+        "ai.markdown" (ai.markdown) true,
+            ":ai answers are rendered (headings, lists, tables, code); off: shown as the plain text Groq sent";
+        "ai.save_chats" (ai.save_chats) true,
+            ":ai chats are saved for :aihist and come back after a restart; off: nothing is written, chats last only until you quit";
+        "log.enabled" (log.enabled) true,
+            "the browser keeps a detailed diagnostic log of each launch (:logs); takes effect at the next launch";
         "network.parallel_downloads" (network.parallel_downloads) true,
             "updates and engine downloads are fetched in pieces over 6 connections at once, several times faster where each single connection is slow (off: one connection)";
         "log.focus" (log.focus) true,
@@ -553,6 +608,12 @@ settings! {
             "how long a tab stays off screen before it's unloaded (tabs.unload)";
         "read.width" (read_width) 90 [0, 1000] "characters",
             "how wide read mode's text column is; 0 uses the whole pane (also :readwidth)";
+        "ai.chats_kept" (ai.chats_kept) 100 [1, 10000] "chats",
+            "how many :ai chats are kept (the oldest go first)";
+        "log.keep_days" (log.keep_days) 14 [1, 3650] "days",
+            "logs older than this are deleted at launch";
+        "log.keep_mb" (log.keep_mb) 200 [10, 100000] "MB",
+            "the logs folder is kept under this size (the oldest go first)";
         "history.size" (history.size) 300 [1, 100000] "addresses",
             "how many visited addresses are remembered (the oldest go first)";
     }

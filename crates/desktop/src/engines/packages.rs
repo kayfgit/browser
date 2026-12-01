@@ -321,6 +321,9 @@ impl App {
         if cfg!(feature = "servo-engine") {
             return;
         }
+        if !self.config.setting("engines.servo_follows_updates") {
+            return;
+        }
         let versions = installed_versions(&SERVO);
         if !versions.is_empty() && !versions.iter().any(|v| v == current_version()) {
             crate::journal::log(

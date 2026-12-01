@@ -158,8 +158,18 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
-    // The diagnostic log, before anything that could crash (see `journal`).
-    journal::init();
+    // The diagnostic log, before anything that could crash (see `journal`). Its own
+    // settings are read straight from the file: nothing else is set up yet.
+    {
+        let early = config::load();
+        journal::init(
+            early.setting("log.enabled"),
+            journal::Retention {
+                days: u64::from(early.number("log.keep_days")),
+                bytes: u64::from(early.number("log.keep_mb")) * 1024 * 1024,
+            },
+        );
+    }
 
     // Give this process a single explicit AppUserModelID *before* anything is
     // spawned. Child processes inherit it at creation time, so every descendant —
@@ -447,7 +457,9 @@ fn main() -> Result<()> {
     if !cli_scratch && !is_test {
         if let Some(note) = news::note_launch(&mut app.config.seen_version) {
             config::save(&app.config);
-            app.set_status(note);
+            if app.config.setting("updates.whats_new_notice") {
+                app.set_status(note);
+            }
         }
         // Once: say that this early build logs nearly everything (README has the list).
         if !app.config.logging_notice_seen {

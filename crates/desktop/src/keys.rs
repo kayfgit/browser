@@ -675,7 +675,9 @@ impl App {
                 };
             }
         }
-        crate::ai::save_chats(&self.ai_chats);
+        if self.config.setting("ai.save_chats") {
+            crate::ai::save_chats(&self.ai_chats);
+        }
         // Rebuild and park the cursor on whatever slid up into the deleted span.
         let lines = crate::pages::ai_history_lines(&self.ai_chats);
         self.relist_active_pager(lines, Some(lo));

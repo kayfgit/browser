@@ -98,9 +98,6 @@ in the shell's own startup config (the browser's cd still wins, but only for the
 listed above - unknown shells get the command typed into the prompt instead).
 Screen CONTENTS of a terminal are intentionally not saved - only the directory."#;
 
-/// How many past conversations to keep on disk (oldest dropped first).
-const AI_CHATS_CAP: usize = 100;
-
 /// Who said a line in the conversation.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub(crate) enum AiRole {
@@ -731,10 +728,13 @@ fn push_line(
 
 /// A hash of everything [`render`] reads. Equal keys mean equal output, so a pane
 /// whose key hasn't changed keeps the lines it has.
-fn render_key(ai: &AiState, model: &str, has_key: bool, cols: usize) -> u64 {
+fn render_key(ai: &AiState, model: &str, has_key: bool, cols: usize, markdown: bool) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (model, has_key, cols, ai.pending, ai.waiting, &ai.input).hash(&mut h);
+    (
+        model, has_key, cols, markdown, ai.pending, ai.waiting, &ai.input,
+    )
+        .hash(&mut h);
     ai.messages.len().hash(&mut h);
     for m in &ai.messages {
         (m.role as u8, &m.text).hash(&mut h);
@@ -744,11 +744,18 @@ fn render_key(ai: &AiState, model: &str, has_key: bool, cols: usize) -> u64 {
 
 /// Build the wrapped lines and their styles for a `:ai` tab at `cols` columns: a
 /// header, then the key-entry prompt (no key yet) or the conversation, with the
-/// assistant's replies rendered as markdown. The LAST line is always the live input
+/// assistant's replies rendered as markdown (`ai.markdown`; off, as the plain text
+/// they came as). The LAST line is always the live input
 /// field (or the "thinking" indicator), so the caret renderer can find it.
 ///
 /// Keep [`render_key`] in step with what this reads.
-fn render(ai: &AiState, model: &str, has_key: bool, cols: usize) -> (Vec<String>, Vec<LineStyle>) {
+fn render(
+    ai: &AiState,
+    model: &str,
+    has_key: bool,
+    cols: usize,
+    markdown: bool,
+) -> (Vec<String>, Vec<LineStyle>) {
     let mut lines = Vec::new();
     let mut styles = Vec::new();
     push_line(
@@ -814,7 +821,14 @@ fn render(ai: &AiState, model: &str, has_key: bool, cols: usize) -> (Vec<String>
                 draw::ACCENT,
                 cols,
             ),
-            AiRole::Ai => crate::markdown::render(&m.text, cols, &mut lines, &mut styles),
+            AiRole::Ai if markdown => {
+                crate::markdown::render(&m.text, cols, &mut lines, &mut styles)
+            }
+            AiRole::Ai => {
+                for line in m.text.lines() {
+                    push_line(&mut lines, &mut styles, line, draw::AI, cols);
+                }
+            }
             AiRole::Err => push_line(
                 &mut lines,
                 &mut styles,
@@ -1157,13 +1171,15 @@ impl App {
             return;
         };
         let proxy = self.proxy.clone();
+        let wait = self.config.setting("ai.wait_on_rate_limit");
         std::thread::spawn(move || {
             let mut retries = 0;
             let result = loop {
                 match ask_raw(&key, &model, &convo) {
-                    Err(AskError::RateLimited { wait, .. })
-                        if retries < RATE_LIMIT_RETRIES && wait <= MAX_RATE_LIMIT_WAIT =>
+                    Err(AskError::RateLimited { wait: after, .. })
+                        if wait && retries < RATE_LIMIT_RETRIES && after <= MAX_RATE_LIMIT_WAIT =>
                     {
+                        let wait = after;
                         retries += 1;
                         let _ = proxy.send_event(UserEvent::AiWaiting {
                             id,
@@ -1215,8 +1231,9 @@ impl App {
                 self.ai_chats.len() - 1
             }
         };
-        if self.ai_chats.len() > AI_CHATS_CAP {
-            let drop = self.ai_chats.len() - AI_CHATS_CAP;
+        let cap = self.config.number("ai.chats_kept") as usize;
+        if self.ai_chats.len() > cap {
+            let drop = self.ai_chats.len() - cap;
             self.ai_chats.drain(0..drop);
             new_idx = new_idx.saturating_sub(drop);
             // A tab pointing into the dropped range becomes a draft (None).
@@ -1234,7 +1251,9 @@ impl App {
                 }
             }
         }
-        save_chats(&self.ai_chats);
+        if self.config.setting("ai.save_chats") {
+            save_chats(&self.ai_chats);
+        }
     }
 
     /// `H` / `L` on an AI tab: step back (`forward = false`) / forward through the
@@ -1489,8 +1508,11 @@ impl App {
                     self.alert_status("the ai hit an error — see the :ai tab (or :err)")
                 }
                 // The answer is markdown, like in the :ai tab: render it (one line).
-                Some(m) if m.role == AiRole::Ai => {
+                Some(m) if m.role == AiRole::Ai && self.config.setting("ai.markdown") => {
                     self.flash_status_segments(crate::markdown::inline_segments(&m.text, draw::AI))
+                }
+                Some(m) if m.role == AiRole::Ai => {
+                    self.flash_status_segments(vec![(m.text.replace('\n', " "), draw::AI)])
                 }
                 _ => {}
             }
@@ -1604,6 +1626,7 @@ impl App {
         let line_h = self.painter.line_height().max(1);
         let model = self.ai_model.clone();
         let has_key = self.groq_key.is_some();
+        let markdown = self.config.setting("ai.markdown");
         let (panes, _) = self.pane_layout();
         for (tab, rect) in panes {
             if self.tabs.get(tab).map(|t| t.ai().is_none()).unwrap_or(true) {
@@ -1612,9 +1635,9 @@ impl App {
             let cols = (((rect.w as usize).saturating_sub(16)) / cw).max(1);
             let rows = ((rect.h as usize) / line_h).max(1);
             let ai = self.tabs[tab].ai_mut().unwrap();
-            let key = render_key(ai, &model, has_key, cols);
+            let key = render_key(ai, &model, has_key, cols, markdown);
             if ai.rendered != Some(key) {
-                let (lines, styles) = render(ai, &model, has_key, cols);
+                let (lines, styles) = render(ai, &model, has_key, cols, markdown);
                 ai.buf.set_lines(lines);
                 ai.styles = styles;
                 ai.rendered = Some(key);
@@ -1665,8 +1688,8 @@ mod tests {
             ai.input = "next".into();
             ai
         };
-        let key = |ai: &AiState| render_key(ai, "model", true, 80);
-        let lines = |ai: &AiState| render(ai, "model", true, 80).0;
+        let key = |ai: &AiState| render_key(ai, "model", true, 80, true);
+        let lines = |ai: &AiState| render(ai, "model", true, 80, true).0;
         let unchanged = key(&chat());
         assert_eq!(key(&chat()), unchanged);
 
@@ -1687,11 +1710,12 @@ mod tests {
             assert!(!seen.contains(&key(&ai)));
             seen.push(key(&ai));
         }
-        // So do the model, a missing API key and the pane's width.
+        // So do the model, a missing API key, the pane's width and `ai.markdown`.
         for other in [
-            render_key(&chat(), "other", true, 80),
-            render_key(&chat(), "model", false, 80),
-            render_key(&chat(), "model", true, 81),
+            render_key(&chat(), "other", true, 80, true),
+            render_key(&chat(), "model", false, 80, true),
+            render_key(&chat(), "model", true, 81, true),
+            render_key(&chat(), "model", true, 80, false),
         ] {
             assert!(!seen.contains(&other));
             seen.push(other);
@@ -1870,15 +1894,26 @@ mod tests {
             text: "hi".into(),
         });
         ai.input = "562 seconds".into();
-        let (lines, _) = render(&ai, "m", true, 40);
+        let (lines, _) = render(&ai, "m", true, 40, true);
         assert_eq!(lines.last().unwrap(), "› 562 seconds");
 
         // Without a key: the get-a-key URL is a standalone line, so it can be
         // selected/yanked with vim motions.
         let ai = AiState::new(1, None);
-        let (lines, _) = render(&ai, "m", false, 60);
+        let (lines, _) = render(&ai, "m", false, 60, true);
         assert!(lines
             .iter()
             .any(|l| l == "Get a free key at https://console.groq.com/keys"));
+
+        // `ai.markdown` off shows an answer as the text it came as.
+        let mut ai = AiState::new(2, None);
+        ai.messages.push(AiMessage {
+            role: AiRole::Ai,
+            text: "**bold** and `code`".into(),
+        });
+        let (raw, _) = render(&ai, "m", true, 60, false);
+        assert!(raw.iter().any(|l| l == "**bold** and `code`"));
+        let (rendered, _) = render(&ai, "m", true, 60, true);
+        assert!(!rendered.iter().any(|l| l.contains("**bold**")));
     }
 }
