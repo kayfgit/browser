@@ -46,7 +46,7 @@ const $hasRegexes$ = false;
 const todo = new Set();
 
 if ( $hasHostnames$ ) {
-    const scriptletHostnames = /* 20 */ ["inews.id","niadi.net","sukasex.tv","okezone.com","sukasex.net","gramedia.com","layarwibu.com","sindonews.com","tipskerja.com","3gpterbaru.com","carisinyal.com","duniaseksi.com","katadata.co.id","pemersatu.link","shinigami.asia","wisatalova.com","almaftuchin.com","indokontraktor.com","kisahterlarang.site","video.pemersatu.org"];
+    const scriptletHostnames = /* 22 */ ["inews.id","niadi.net","sukasex.tv","okezone.com","sukasex.net","gramedia.com","shinigami.mx","layarwibu.com","sindonews.com","tipskerja.com","3gpterbaru.com","carisinyal.com","duniaseksi.com","katadata.co.id","pemersatu.link","shinigami.asia","wisatalova.com","almaftuchin.com","pemersatufun.site","indokontraktor.com","kisahterlarang.site","video.pemersatu.org"];
     const collectArglistRefIndices = (out, hn, r) => {
         let l = 0, i = 0, d = 0;
         let candidate = '';
@@ -91,7 +91,7 @@ if ( $hasHostnames$ ) {
     }
     // Collect arglist references
     if ( todoIndices.size ) {
-        const arglistRefs = /* 20 */ ["3","8","11","2","11","12","11","4","5","6","13","6","10","7","14","9","8","8","11","1"];
+        const arglistRefs = /* 22 */ ["3","9","12","2","12","13","15","12","5","6","7","14","7","11","8","15","10","9","4","9","12","1"];
         for ( const i of todoIndices ) {
             for ( const ref of JSON.parse(`[${arglistRefs[i]}]`) ) {
                 todo.add(ref);
@@ -123,8 +123,8 @@ if ( $hasRegexes$ ) {
 
 // Execute scriptlets
 if ( todo.size && todo.has(0) === false ) {
-    const arglists = /* 15 */ ["","13,0,1,2","13,3","13,4","13,5","7","1,6,7","1,6,8","1,6,9","1,6,10","1,6,11","1,6,12","1,6,13,14,15","1,6,16","15,17,18"];
-    const args = /* 19 */ ["ad","div","stay","content-wrap","content-wrap|wrap-all","t480","script","/decodeURIComponent\\(escape|fairAdblock/","__PEX__","adblock","hargamenu","modalAdsPopup","popupUrl","replaceState","condition","shope.ee","showModal","showAds","-32767"];
+    const arglists = /* 16 */ ["","13,0,1,2","13,3","13,4","13,5,1,2","13,6","6","1,7,8","1,7,9","1,7,10","1,7,11","1,7,12","1,7,13","1,7,14,15,16","1,7,17","15,18,19"];
+    const args = /* 20 */ ["ad","div","stay","content-wrap","content-wrap|wrap-all","kamucurang|kamucurang-fader","t480","script","/decodeURIComponent\\(escape|fairAdblock/","__PEX__","adblock","hargamenu","modalAdsPopup","popupUrl","replaceState","condition","shope.ee","showModal","showAds","-32767"];
     const { functionRefs } = scriptletGlobals;
     for ( const ref of todo ) {
         if ( ref < 0 ) { continue; }
@@ -139,6 +139,6 @@ if ( todo.size && todo.has(0) === false ) {
 /******************************************************************************/
 
 // End of local scope
-})("53fcf4d2-49bb-4393-a71d-8b50f97f973d");
+})("f7257d25-85b0-4dd0-a252-18ffa65318d5");
 
 void 0;
