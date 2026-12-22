@@ -46,7 +46,7 @@ const $hasRegexes$ = false;
 const todo = new Set();
 
 if ( $hasHostnames$ ) {
-    const scriptletHostnames = /* 2 */ ["phimmoihd.shop","animehay17.site"];
+    const scriptletHostnames = /* 2 */ ["phimmoihd.shop","animehay18.site"];
     const collectArglistRefIndices = (out, hn, r) => {
         let l = 0, i = 0, d = 0;
         let candidate = '';
@@ -139,6 +139,6 @@ if ( todo.size && todo.has(0) === false ) {
 /******************************************************************************/
 
 // End of local scope
-})("53fcf4d2-49bb-4393-a71d-8b50f97f973d");
+})("f7257d25-85b0-4dd0-a252-18ffa65318d5");
 
 void 0;
