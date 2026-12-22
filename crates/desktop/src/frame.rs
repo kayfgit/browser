@@ -1,11 +1,11 @@
 //! A browser window on screen: one OS window with the surface the shell paints into,
 //! and what the pointer is doing over it. See `docs/detached-windows.md`.
 //!
-//! Today there is exactly one ([`App::frames`](crate::App::frames)`[0]`). The plan is
-//! for `:detach` to add more, each a full browser window with its own tab strip, so
-//! anything that belongs to one OS window (its size, its pointer, its surface) lives
-//! here rather than in `App`. What follows the keyboard (the mode, the command line,
-//! the active tab) stays in `App`, since only one window has the keyboard at a time.
+//! The browser starts with one ([`App::frames`](crate::App::frames)`[0]`); `:detach` and
+//! `:newwindow` add more, each a full browser window with its own tab strip. Anything
+//! that belongs to one OS window (its size, its pointer, its surface) lives here rather
+//! than in `App`. What follows the keyboard (the mode, the command line, the active tab)
+//! stays in `App`, since only one window has the keyboard at a time.
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};

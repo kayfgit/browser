@@ -12,8 +12,9 @@ this page fails CI instead of going stale.
 
 ## The big picture
 
-**browser** is a *shell*, not an engine. It owns one window and paints its own chrome
-(tab bar, command bar, status line) into a pixel buffer. Web pages are WebView2 child
+**browser** is a *shell*, not an engine. It owns its windows (one, until you
+`:detach` a tab or open another) and paints its own chrome (tab bar, command bar, status
+line) into a pixel buffer. Web pages are WebView2 child
 windows laid over the content area, created when you open a page and dropped when you
 close it; an idle browser runs no engine at all. Terminals, `:read` pages, `:ai` chats
 and the internal pages are drawn by the shell itself, with no engine.
@@ -124,7 +125,7 @@ The core, in reading order:
 
 - [main.rs](crates/desktop/src/main.rs): startup.
 - [app.rs](crates/desktop/src/app.rs): `App`, `UserEvent`, `ModeKind`; window size and zoom, focus reclaim, status and error reporting, session save/restore.
-- [frame.rs](crates/desktop/src/frame.rs): `Frame`, one browser window (its OS window, the surface the shell paints, the pointer over it); `App::frames`, with `App::window` the focused one. One today; more with `:detach` ([docs/detached-windows.md](docs/detached-windows.md)).
+- [frame.rs](crates/desktop/src/frame.rs): `Frame`, one browser window (its OS window, the surface the shell paints, the pointer over it); `App::frames`, with `App::window` the focused one. One at launch; `:detach` and `:newwindow` add more ([docs/detached-windows.md](docs/detached-windows.md)).
 - [detach.rs](crates/desktop/src/detach.rs): detached windows (`:detach`, `:attach`, `:focus`, `:windows`): the focused window's strip lives in `App`, the others' in their `Frame`, swapped on focus (`focus_frame`) or for a moment to lay out or draw another window (`with_frame`).
 - [events.rs](crates/desktop/src/events.rs): the event loop.
 - [journal.rs](crates/desktop/src/journal.rs): the diagnostic log, one file per launch in `%LOCALAPPDATA%\browser\data\logs` (`:logs`); also catches panics and native crashes (minidump) into it. Detailed on purpose during early development.
@@ -142,7 +143,7 @@ consistent, with tests):
 
 - [cmdline.rs](crates/desktop/src/cmdline.rs): the command bar's text, caret and selection.
 - [geometry.rs](crates/desktop/src/geometry.rs): `:resize` / `:move` values (pixels or % of the screen) and the window size or place they give.
-- [layout.rs](crates/desktop/src/layout.rs): undo/redo of layout changes (`U` / `R`), recorded by stable `TabId`s.
+- [layout.rs](crates/desktop/src/layout.rs): undo/redo of layout changes (`u` / `Ctrl+R`), recorded by stable `TabId`s.
 - [status.rs](crates/desktop/src/status.rs): the status message and when it clears.
 - [visited.rs](crates/desktop/src/visited.rs): visited-URL history with visit times.
 - [adblock.rs](crates/desktop/src/adblock.rs): the ad-blocking switch and the flag shared with every tab, and which blocker each engine uses.
