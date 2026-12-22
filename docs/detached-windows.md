@@ -1,5 +1,9 @@
 # Plan: detached windows (`:detach` / `:attach`)
 
+**All four steps shipped in 0.19.0.** *Status* below says what was built and how it differs
+from the plan; the rest is the plan as written beforehand, so its "today" is the code
+before that work.
+
 **TL;DR**
 - `:detach` moves a tab, or one pane of a split, into a separate window of its own. You
   can Alt+Tab between the windows or jump with `:focus 2`. `:attach` puts it back exactly

@@ -54,7 +54,11 @@ CI runs these on every push and pull request; run them before pushing:
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+node --test crates/desktop/tests/bridge-hints.cjs crates/desktop/tests/scroll-hints.cjs crates/desktop/tests/navguard.cjs crates/desktop/tests/servo-bridge-queue.cjs crates/desktop/scripts/selection.test.mjs
 ```
+
+The last line tests the scripts injected into pages; it needs Node, and Chrome or Edge
+installed for the selection-mode test.
 
 ## Commit messages
 
