@@ -23,21 +23,14 @@ STUFF TO KEEP IN MIND:
 - I REALLY CARE ABOUT MALLEABILITY, users should be able to do absolutely anything they want with it
 
 general:
-[*] - ship only webview2 by default: the installer has all engines unchecked and users can check the ones they want, or install/remove later with :engine install <engine> and :engine remove <engine>
 
 issues:
 [?/-] - rare "not responding" that i cant replicate
 [?/-] - rare cases where the mouse goes behind the browser? and i have to alt tab to make it go in front? no idea
 [] - the browser commands (pressing :, hjkl, etc) does nothing after alt tabbing back into the browser, i have to click somewhere inside the browser to be able to use it normally.
-[] - for some reason i cant hold keys on vim while on the terminal? like holding hjkl does nothing, neither does backspace
 
 feats:
 [] - add a way for users to freely install extensions
-[] - if im in passthrough mode and try to leave with ctrl+s, it immediately swaps to scroll hint mode. shouldnt do that.
-[] - allow values on :resize and :move, something like ":resize 30x20" or ":resize 30 20"
-[] - maybe allow multiple detached windows, for example i could :detach a page and it would detach itself from the main browser, and :attach would attach it again. it would allow having multiple little terminal windows anywhere the users want (i sure would like that)
-[] - should have a :cancel command or something that immediately interrupts whatever is currently going on, be it an update install, an engine install, or anything that is in progress
-[] - click and hold a tab and throw it outside the browser to detach it (like normal browsers do). should also work with splits eventually, maybe holding shift or ctrl while dragging since a regular hold on a split just highlights stuff
 
 maybes:
 [~] - allow :ai to completely customize the browser, for example "the commandbar is too small, make it 25% taller and change the background color to green" or "change X keybind to Y"
