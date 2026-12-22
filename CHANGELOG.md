@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.20.0](https://github.com/kayfgit/browser/compare/v0.19.0...v0.20.0) (2026-12-22)
+
+**TL;DR**
+- Almost everything the browser does by itself can now be switched off or adjusted: 57 new settings, such as how much a terminal remembers, when tabs go to sleep, or whether links show a preview.
+- `:settings` lists them all with what each one does, `:set` changes one, and `:ai` can change them for you. Nothing behaves differently until you change something.
+- The ad blocker's filter lists and the component that runs terminals are up to date.
+
+
+### Features
+
+* a setting for (almost) everything: 57 new switches and numbers and a :settings page ([#122](https://github.com/kayfgit/browser/issues/122)) ([01d4fa9](https://github.com/kayfgit/browser/commit/01d4fa927788b0fbe07b12912c9890641974e01a))
+
+
+### Bug Fixes
+
+* update the bundled ConPTY to 1.25.261218001 ([#127](https://github.com/kayfgit/browser/issues/127)) ([3894122](https://github.com/kayfgit/browser/commit/389412295d1c9a952a461e58b3b63fbff910c479))
+* update uBlock Origin Lite to 2026.1218.1630 ([#126](https://github.com/kayfgit/browser/issues/126)) ([b5e6f09](https://github.com/kayfgit/browser/commit/b5e6f094a9757cdd899978b519ad02e36236d18d))
+
 ## [0.19.0](https://github.com/kayfgit/browser/compare/v0.18.0...v0.19.0) (2026-11-30)
 
 **TL;DR**
