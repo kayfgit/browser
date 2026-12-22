@@ -72,6 +72,7 @@ mod markdown;
 mod navguard;
 mod news;
 mod page_colors;
+mod page_trust;
 mod pages;
 mod panes;
 mod proc_cwd;
@@ -180,7 +181,17 @@ fn main() -> Result<()> {
         bundled_extensions::prepare_in_background();
     }
 
-    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let mut builder = EventLoopBuilder::<UserEvent>::with_user_event();
+    // What the user really pressed and clicked, to check what pages claim they did.
+    #[cfg(windows)]
+    {
+        use tao::platform::windows::EventLoopBuilderExtWindows;
+        builder.with_msg_hook(|msg| {
+            page_trust::watch(msg);
+            false
+        });
+    }
+    let event_loop = builder.build();
     let proxy = event_loop.create_proxy();
 
     // Decide up front whether we're restoring a session: only with no CLI target

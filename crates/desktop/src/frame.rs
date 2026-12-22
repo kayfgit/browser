@@ -220,6 +220,9 @@ pub(crate) struct Frame {
 impl Frame {
     /// Wrap `window`, creating the surface the shell paints it with.
     pub(crate) fn new(id: u64, window: Rc<Window>) -> anyhow::Result<Frame> {
+        // Pages can only ask for some things after a real click on them.
+        #[cfg(windows)]
+        crate::page_trust::watch_clicks(handle_of(&window));
         let handle = handle_of(&window);
         WINDOWS.with(|w| w.borrow_mut().push((handle, Rc::downgrade(&window))));
         let context = softbuffer::Context::new(window.clone())

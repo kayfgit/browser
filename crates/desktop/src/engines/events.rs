@@ -1,4 +1,5 @@
 //! Only live view incarnations can deliver page events to the shell.
+use crate::page_trust::page_link;
 use crate::tabs::Tab;
 use crate::{App, UserEvent};
 use browser_engine::ViewId;
@@ -27,6 +28,9 @@ impl PageEventProxy {
 /// Decode a message the shared page scripts sent with `window.__post`. Every engine
 /// uses this one table, so a message added to the scripts reaches all of them. Messages
 /// only one engine can act on (WebView2's `nav-intent`) are handled by that adapter first.
+///
+/// The page can send these too, so what they claim is checked before the shell acts on
+/// it: see [`crate::page_trust`], and add any new message there.
 pub(crate) fn decode_page_message(body: &str) -> Option<UserEvent> {
     Some(match body {
         // Insert (light field typing): Esc / focus left the field → back to Normal.
@@ -46,6 +50,7 @@ pub(crate) fn decode_page_message(body: &str) -> Option<UserEvent> {
         "reclaim" => UserEvent::ReclaimNormal,
         "pane-click" => UserEvent::PaneClick,
         "pane-drag" => UserEvent::PaneDrag,
+        "link-drag" => UserEvent::LinkDrag,
         "hint-exit" => UserEvent::ExitHint,
         "hint-edit" => UserEvent::HintEdit,
         "scroll-selected" => UserEvent::ScrollSelected,
@@ -76,12 +81,15 @@ pub(crate) fn decode_page_message(body: &str) -> Option<UserEvent> {
                 // address, an image address).
                 "clip" => UserEvent::ClipCopy(arg.into()),
                 // A hint in new-tab mode resolved to a link.
-                "hint-open" => UserEvent::HintOpen(arg.into()),
-                // A link dragged onto the page that the page didn't take.
-                "drop-link" => UserEvent::DroppedLink(arg.into()),
+                "hint-open" => page_link(arg).map_or(UserEvent::ExitHint, UserEvent::HintOpen),
+                // A link dragged onto the page that the page didn't take (`link-drag`
+                // while it is still over the page).
+                "drop-link" => UserEvent::DroppedLink(page_link(arg)?),
                 // Open a link in a glance: a `q` hint, the right-click menu, or a
                 // plain click with glance-on-click on.
-                "hint-glance" | "glance-open" => UserEvent::GlanceOpen(arg.into()),
+                "hint-glance" | "glance-open" => {
+                    page_link(arg).map_or(UserEvent::ExitHint, UserEvent::GlanceOpen)
+                }
                 // A hint picked a control: `hint-click:<x>,<y>` asks for a trusted click.
                 "hint-click" => {
                     let (x, y) = arg.split_once(',')?;
@@ -165,6 +173,10 @@ impl App {
         event: UserEvent,
     ) -> Option<UserEvent> {
         let index = event_target(&self.tabs, view)?;
+        // A page can send any of the bridge's messages by itself.
+        if !crate::page_trust::may(&event, self.mode) {
+            return None;
+        }
         match event {
             UserEvent::PaneClick => {
                 crate::journal::log("mouse", format!("press inside the page of tab {index}"));

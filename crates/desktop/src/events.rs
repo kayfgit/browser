@@ -537,6 +537,7 @@ fn on_user_event(app: &mut App, event: UserEvent, control_flow: &mut ControlFlow
         | UserEvent::ViewSource
         | UserEvent::PageCursor(_)
         | UserEvent::PaneDrag
+        | UserEvent::LinkDrag
         | UserEvent::ReadHtml(_) => {}
         UserEvent::UpdateChecked { release, manual } => app.on_update_checked(release, manual),
         UserEvent::UpdateDownloaded { result, now } => app.on_update_downloaded(result, now),
@@ -653,7 +654,12 @@ fn on_user_event(app: &mut App, event: UserEvent, control_flow: &mut ControlFlow
             }
         }
         UserEvent::ReclaimNormal => app.reclaim_from_page(),
-        UserEvent::ReplayToShell(key) => {
+        UserEvent::ReplayToShell(claim) => {
+            // A page can send this message by itself: only a key that was really
+            // pressed goes any further.
+            let Some(key) = crate::page_trust::confirm_key(claim) else {
+                return;
+            };
             // Only while still in Normal: a key queued behind one that changed
             // mode (`:` opening the command bar) is already on its way to the
             // shell, which holds focus by then.

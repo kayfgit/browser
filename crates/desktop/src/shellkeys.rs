@@ -9,7 +9,8 @@
 //!   Normal (Esc), wherever the focus is inside the page.
 //! * **A page's main frame, for everything else**: the page script
 //!   (`scripts/bridge.js`). In Normal mode it hands each key that reached the page to
-//!   the shell (`shell-key:`), which takes focus back and [`replay`]s it.
+//!   the shell (`shell-key:`), which checks that it was really pressed
+//!   ([`crate::page_trust`]), takes focus back and [`replay`]s it.
 //!
 //! This replaces a low-level keyboard hook (`WH_KEYBOARD_LL`), which Windows stops
 //! calling once WebView2 runs in the process, so it never worked with a page open.
@@ -146,10 +147,17 @@ impl KeyReplay {
     }
 }
 
+/// Marks the shell's own replays, so they can't vouch for a page's next claim (see
+/// [`crate::page_trust`]).
+pub(crate) const REPLAY_TAG: u32 = 0x4252_5753;
+
 /// Re-inject a keystroke the page handed back, now that the shell holds keyboard focus
 /// again, so it arrives as ordinary input. A modifier that was held at the original
 /// press but has been released since is pressed around the key, so a quick `:` still
 /// arrives as `:` rather than `;`.
+///
+/// This presses a real key, so it must only ever get one that
+/// [`page_trust::confirm_key`](crate::page_trust::confirm_key) returned.
 #[cfg(windows)]
 pub(crate) fn replay(key: KeyReplay) {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -169,7 +177,7 @@ pub(crate) fn replay(key: KeyReplay) {
                     wScan: scan,
                     dwFlags: flags,
                     time: 0,
-                    dwExtraInfo: 0,
+                    dwExtraInfo: REPLAY_TAG as usize,
                 },
             },
         }

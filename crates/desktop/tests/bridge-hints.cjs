@@ -366,7 +366,8 @@ test('a link dropped on the page opens in a new tab instead of replacing it', ()
   const r = linkDrop(p, { data: ['# a comment', 'https://example.com/x'].join('\r\n') });
   assert.equal(r.overAccepted, true, 'dragover must be cancelled or no drop event fires');
   assert.equal(r.dropPrevented, true, 'the page must not navigate to the link');
-  assert.deepEqual(p.messages, ['drop-link:https://example.com/x']);
+  // The shell checks the drag itself before it trusts the drop.
+  assert.deepEqual(p.messages, ['link-drag', 'drop-link:https://example.com/x']);
 });
 
 test('with tabs.drop_links off, a dropped link is left to the page', () => {

@@ -269,6 +269,7 @@
   // own, so an upload zone or a list that takes dropped links keeps them, and a text
   // field still gets the link typed in. The `dragover` cancel is what makes the drop
   // event fire at all; during a drag only the data's types are readable.
+  var __linkDragAt = 0;
   function linkDrag(e) {
     var dt = e.dataTransfer;
     var types = dt && dt.types ? Array.prototype.slice.call(dt.types) : [];
@@ -279,7 +280,7 @@
     var list = (dt.getData('text/uri-list') || '').split(/\r?\n/);
     for (var i = 0; i < list.length; i++) {
       var u = list[i].trim();
-      if (u && u.charAt(0) !== '#' && /^(https?|file):/i.test(u)) return u;
+      if (u && u.charAt(0) !== '#' && /^https?:/i.test(u)) return u;
     }
     return '';
   }
@@ -288,6 +289,8 @@
       if (!e.defaultPrevented && linkDrag(e)) {
         e.preventDefault();
         try { e.dataTransfer.dropEffect = 'link'; } catch (_) {}
+        // The shell only opens a dropped link if it saw the drag (see page_trust.rs).
+        if (setting('dropLinks') && Date.now() - __linkDragAt > 250) { __linkDragAt = Date.now(); post('link-drag'); }
       }
     });
     window.addEventListener('drop', function (e) {

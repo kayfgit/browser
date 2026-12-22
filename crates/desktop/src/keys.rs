@@ -880,6 +880,7 @@ impl App {
         if self.modifiers.control_key()
             && matches!(key.physical_key, KeyCode::KeyC | KeyCode::Insert)
         {
+            crate::page_trust::ask_copy();
             let _ = wv.evaluate_script("window.__copySelection&&window.__copySelection()");
             return;
         }
@@ -1141,6 +1142,7 @@ impl App {
     /// With nothing selected the clipboard is left alone.
     pub(crate) fn copy_selection(&mut self) {
         if let Some(wv) = self.active_webview() {
+            crate::page_trust::ask_copy();
             let _ = wv.evaluate_script("window.__copySelection&&window.__copySelection()");
             return;
         }
