@@ -2,6 +2,11 @@
 
 ## [0.20.0](https://github.com/kayfgit/browser/compare/v0.19.0...v0.20.0) (2026-12-22)
 
+**TL;DR**
+- Almost everything the browser does by itself can now be switched off or adjusted: 57 new settings, such as how much a terminal remembers, when tabs go to sleep, or whether links show a preview.
+- `:settings` lists them all with what each one does, `:set` changes one, and `:ai` can change them for you. Nothing behaves differently until you change something.
+- The ad blocker's filter lists and the component that runs terminals are up to date.
+
 
 ### Features
 
