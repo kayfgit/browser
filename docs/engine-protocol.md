@@ -44,8 +44,10 @@ browser → helper   {"view":1,"cmd":"close"}
    `ready` with its surface, then loads the address.
 3. When a page goes away, the browser sends `close`. A helper with no pages left may
    quit; Trident always does.
-4. `quit`, or the end of stdin, means the browser is done: exit. A helper that hasn't
-   exited three seconds after `quit` is ended by force.
+4. `quit`, or the end of stdin, means the browser is done: exit, whatever
+   is open. A menu or dialog that runs its own message loop must not hold this up. The
+   browser ends a helper that hasn't exited three seconds after `quit`, but only while
+   the browser itself is still running, so a helper needs a time limit of its own.
 5. If the helper's stdout ends while it still has pages, the browser treats it as a
    crash. Each of its pages gets the crash page, and `:reload` opens it in a new helper.
 

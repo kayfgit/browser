@@ -31,6 +31,10 @@ use crate::UserEvent;
 /// The argument that starts this executable as the Servo helper.
 pub(crate) const HOST_FLAG: &str = "--servo-host";
 
+/// How long the helper may take to quit: a little more than [`super::shutdown`] allows
+/// Servo itself.
+const QUIT_LIMIT: Duration = Duration::from_secs(6);
+
 /// Run as the Servo helper if this process was started as one. Returns true when it
 /// was (and has finished).
 pub(crate) fn run_if_host() -> bool {
@@ -111,16 +115,25 @@ fn run() -> anyhow::Result<()> {
             for line in std::io::stdin().lock().lines() {
                 let Ok(line) = line else { break };
                 if let Some(cmd) = protocol::decode::<Envelope<Command>>(&line) {
+                    if matches!(cmd.body, Command::Quit) {
+                        break;
+                    }
                     commands.lock().unwrap().push_back(cmd);
                     post(&proxy, Event::Wake);
                 }
             }
-            // The browser is gone: so is this.
+            // Told to quit, or the browser is gone: so is this.
+            native::close_menus();
             commands
                 .lock()
                 .unwrap()
                 .push_back(Envelope::helper(Command::Quit));
             post(&proxy, Event::Wake);
+            // Whatever keeps the main thread from acting on that, don't outlive the
+            // browser: nobody is left to end this process.
+            std::thread::sleep(QUIT_LIMIT);
+            super::log("the Servo helper didn't quit in time; exiting");
+            std::process::exit(0);
         });
     }
     let blocker = crate::blocklist::new_shared();
@@ -387,7 +400,7 @@ fn on_servo(pages: &Pages, event: Event) {
             if let Some((wire, state)) = page_of(id) {
                 let menu = state.menu.borrow_mut().take();
                 if let Some(menu) = menu {
-                    if let Err(e) = native::show_context_menu(&state.window, menu, false) {
+                    if let Err(e) = native::show_context_menu(&state.window, menu) {
                         emit(
                             Some(wire),
                             Out::Notice {

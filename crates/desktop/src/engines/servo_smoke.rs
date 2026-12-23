@@ -1,6 +1,6 @@
 //! The Servo helper's integration check: start a Servo build as `--servo-host` and
 //! drive it over the engine helper protocol, as the browser does. Opt-in (it needs a
-//! Servo build): `run-servo.ps1 -Action Smoke [-Scenario Default|Crash|Visit]`, or
+//! Servo build): `run-servo.ps1 -Action Smoke [-Scenario Default|Crash|Menu|Visit]`, or
 //! `cargo test -p browser servo_helper -- --ignored` with `BROWSER_SERVO_HOST` set.
 //!
 //! - `Default`: pages open with a window surface, scripts answer queries, a trusted
@@ -8,6 +8,8 @@
 //!   leaves the other working, and `quit` ends the helper.
 //! - `Crash`: killing the content processes gives the pages a `crashed` event and
 //!   leaves the helper alive.
+//! - `Menu`: with a page's right-click menu open, the helper still quits when it is
+//!   told to and when the browser goes away; and a stuck one still ends by itself.
 //! - `Visit`: loads `BROWSER_SERVO_SMOKE_URL` and answers the probe script in
 //!   `BROWSER_SERVO_SMOKE_PROBE` (default: the title), for looking into a site.
 use std::{
@@ -24,7 +26,8 @@ const FIXTURE: &str = "<!doctype html><meta charset=utf-8><title>Smoke</title><i
 
 struct Helper {
     child: Child,
-    stdin: ChildStdin,
+    /// `None` once the browser's side of the pipe is closed.
+    stdin: Option<ChildStdin>,
     events: Receiver<Envelope<Event>>,
     next_query: u64,
     /// The latest `processes` list, whatever was being waited for when it came.
@@ -41,7 +44,7 @@ impl Helper {
             .stderr(Stdio::null())
             .spawn()
             .expect("starting the Servo helper");
-        let stdin = child.stdin.take().unwrap();
+        let stdin = child.stdin.take();
         let stdout = child.stdout.take().unwrap();
         let (tx, events) = channel();
         std::thread::spawn(move || {
@@ -67,8 +70,9 @@ impl Helper {
     fn send(&mut self, view: Option<u64>, body: Command) {
         let line = encode(&Envelope { view, body });
         eprintln!("helper< {}", line.trim_end());
-        self.stdin.write_all(line.as_bytes()).unwrap();
-        self.stdin.flush().unwrap();
+        let stdin = self.stdin.as_mut().expect("the helper's stdin is open");
+        stdin.write_all(line.as_bytes()).unwrap();
+        stdin.flush().unwrap();
     }
 
     /// Wait for the first event `pick` accepts, skipping the rest.
@@ -138,7 +142,8 @@ impl Helper {
         panic!("{script} never answered {want:?} (last: {last:?})");
     }
 
-    fn open(&mut self, view: u64, url: &str) {
+    /// Open page `view`; returns its window.
+    fn open(&mut self, view: u64, url: &str) -> isize {
         self.send(
             Some(view),
             Command::Open {
@@ -160,7 +165,68 @@ window.__smoke = true;
         let Surface::Window { handle } = surface;
         assert_ne!(handle, 0, "a window surface has a real window");
         self.send(Some(view), Command::Show { visible: true });
+        handle as isize
     }
+
+    /// Fail unless the helper process ends within `secs`.
+    fn ends_within(&mut self, secs: u64, why: &str) {
+        let deadline = Instant::now() + Duration::from_secs(secs);
+        while self.child.try_wait().unwrap().is_none() {
+            assert!(Instant::now() < deadline, "the helper didn't quit: {why}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+/// Stop the thread that runs a page's window, for good.
+fn freeze_window_thread(window: isize) {
+    use windows::Win32::{
+        Foundation::HWND,
+        System::Threading::{OpenThread, SuspendThread, THREAD_SUSPEND_RESUME},
+        UI::WindowsAndMessaging::GetWindowThreadProcessId,
+    };
+    unsafe {
+        let id = GetWindowThreadProcessId(HWND(window as *mut _), None);
+        let thread = OpenThread(THREAD_SUSPEND_RESUME, false, id).unwrap();
+        assert_ne!(
+            SuspendThread(thread),
+            u32::MAX,
+            "suspending the main thread"
+        );
+    }
+}
+
+/// Right-click a page's window, as the mouse does, until its menu is open.
+fn open_menu(window: isize) {
+    use windows::Win32::{
+        Foundation::{HWND, LPARAM, WPARAM},
+        UI::WindowsAndMessaging::{
+            GetGUIThreadInfo, GetWindowThreadProcessId, PostMessageW, GUITHREADINFO,
+            GUI_POPUPMENUMODE, WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP,
+        },
+    };
+    let window = HWND(window as *mut _);
+    let at = LPARAM((200 << 16) | 200);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < deadline {
+        for message in [WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP] {
+            unsafe { PostMessageW(Some(window), message, WPARAM(0), at) }.unwrap();
+        }
+        for _ in 0..20 {
+            std::thread::sleep(Duration::from_millis(100));
+            let mut info = GUITHREADINFO {
+                cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+                ..Default::default()
+            };
+            let thread = unsafe { GetWindowThreadProcessId(window, None) };
+            if unsafe { GetGUIThreadInfo(thread, &mut info) }.is_ok()
+                && info.flags.0 & GUI_POPUPMENUMODE.0 != 0
+            {
+                return;
+            }
+        }
+    }
+    panic!("the page's menu never opened");
 }
 
 impl Drop for Helper {
@@ -232,6 +298,33 @@ fn servo_helper() {
             });
             println!("PROBE {:?}", helper.query(1, &probe));
         }
+        "Menu" => {
+            let url = fixture();
+            let window = helper.open(1, &url);
+            helper.until(1, "document.title", "Smoke", 60);
+            open_menu(window);
+            helper.send(None, Command::Quit);
+            helper.ends_within(4, "told to, with a menu open");
+            println!("PASS an open menu doesn't keep the helper from quitting when told to");
+
+            helper = Helper::start(&exe, &data);
+            let window = helper.open(1, &url);
+            helper.until(1, "document.title", "Smoke", 60);
+            open_menu(window);
+            helper.stdin = None;
+            helper.ends_within(4, "the browser is gone, with a menu open");
+            println!("PASS an open menu doesn't keep the helper running without the browser");
+
+            helper = Helper::start(&exe, &data);
+            let window = helper.open(1, &url);
+            helper.until(1, "document.title", "Smoke", 60);
+            freeze_window_thread(window);
+            helper.stdin = None;
+            helper.ends_within(10, "the browser is gone and its main thread is stuck");
+            println!("PASS a stuck helper ends without the browser");
+            let _ = std::fs::remove_dir_all(&data);
+            return;
+        }
         "Crash" => {
             let url = fixture();
             helper.open(1, &url);
@@ -296,10 +389,6 @@ fn servo_helper() {
         }
     }
     helper.send(None, Command::Quit);
-    let deadline = Instant::now() + Duration::from_secs(15);
-    while helper.child.try_wait().unwrap().is_none() {
-        assert!(Instant::now() < deadline, "the helper didn't quit");
-        std::thread::sleep(Duration::from_millis(200));
-    }
+    helper.ends_within(15, "told to");
     let _ = std::fs::remove_dir_all(&data);
 }

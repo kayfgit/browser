@@ -137,6 +137,7 @@ cargo run -p browser -- --scratch                        # a normal build, with 
 ./run-servo.ps1 -UseLocalLinker                          # or run the Servo build itself as the browser
 ./run-servo.ps1 -Action Smoke -UseLocalLinker            # the helper's integration check
 ./run-servo.ps1 -Action Smoke -UseLocalLinker -Scenario Crash   # a page crash stays in its pane
+./run-servo.ps1 -Action Smoke -UseLocalLinker -Scenario Menu    # an open menu doesn't keep the helper alive
 ./run-servo.ps1 -Action Smoke -UseLocalLinker -Release   # the same check on the optimized release build
 ```
 

@@ -8,7 +8,7 @@ param(
     [string]$Url,
     [switch]$Scratch,
     [switch]$Release,
-    [ValidateSet('Default','Crash','Visit')][string]$Scenario = 'Default',
+    [ValidateSet('Default','Crash','Menu','Visit')][string]$Scenario = 'Default',
     # Visit: load -Url in the Servo helper and record its console and a probe.
     # -NoScripts loads it without the shell's injected scripts, for comparison.
     [switch]$NoScripts,
