@@ -147,6 +147,9 @@ pub(crate) enum UserEvent {
     /// A web pane was Ctrl+dragged: take it out into a window of its own that follows
     /// the pointer (see `detach.rs`).
     PaneDrag,
+    /// A link is being dragged over a page. Only [`page_trust`](crate::page_trust) uses
+    /// it, as part of the proof that a later [`DroppedLink`](Self::DroppedLink) is real.
+    LinkDrag,
     /// A `:read` extraction finished: render this Document in an engine-free read
     /// tab. `replace` swaps the active read tab's doc in place (link-follow/reload)
     /// instead of opening a new tab. `record` adds a back-stack step for the page

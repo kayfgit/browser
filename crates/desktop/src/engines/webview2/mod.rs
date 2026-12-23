@@ -228,6 +228,8 @@ fn build_view(
     // bundled ad blocker itself is installed and switched on/off after the build (see
     // `sync_bundled_blocker`), never through wry's builder-time loading.
     builder = builder.with_browser_extensions_enabled(true);
+    // The diagnostic probe below, off unless asked for: pages can send its messages too.
+    let yt_debug = std::env::var("BROWSER_YT_DEBUG").is_ok();
     builder = builder
         .with_bounds(native_rect(opts.bounds))
         .with_focused(false)
@@ -280,7 +282,7 @@ fn build_view(
             // TEMPORARY diagnostic probe (BROWSER_YT_DEBUG=1): logs YouTube SPA
             // navigation events, JS errors and youtubei fetch completions to
             // %TEMP%\ytprobe.log, and auto-clicks the first shorts thumbnail.
-            if std::env::var("BROWSER_YT_DEBUG").is_ok() {
+            if yt_debug {
                 init.push('\n');
                 init.push_str(YT_PROBE_JS);
             }
@@ -297,7 +299,7 @@ fn build_view(
             }
             // TEMPORARY: YT_PROBE_JS diagnostics (BROWSER_YT_DEBUG=1) — append to
             // %TEMP%\ytprobe.log. Remove with the probe when the bug is solved.
-            body if body.starts_with("dbg:") => {
+            body if yt_debug && body.starts_with("dbg:") => {
                 use std::io::Write;
                 if let Ok(mut f) = std::fs::OpenOptions::new()
                     .create(true)

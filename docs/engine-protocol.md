@@ -103,7 +103,9 @@ callback, has the browser's bridge poll a queue.
   and hides it. The helper should follow size changes (`WM_SIZE`) and never move or
   show it on its own. Keyboard focus moves in and out as the user clicks, and in
   Normal mode the page's script hands the shell's keys back (`shell-key:` messages),
-  so the helper needs nothing extra for that.
+  so the helper needs nothing extra for that. Leave `WS_EX_NOPARENTNOTIFY` off the
+  page's window: the browser learns of real clicks from `WM_PARENTNOTIFY`, and without
+  one it refuses the page's requests to copy, open a link or show the page source.
 - **Wayland, later**: Wayland has no way to put one program's window inside another's.
   Helpers there will need another kind, most likely sharing rendered frames (dmabuf)
   that the browser composes into the pane. A browser that doesn't know a surface kind

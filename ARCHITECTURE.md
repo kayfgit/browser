@@ -171,6 +171,7 @@ Pages and engines:
 - [glance.rs](crates/desktop/src/glance.rs): glance, a link opened in a floating card over the page it came from (`q` hints, the right-click menu, `:glance`). The card is a windowless tab drawn over its opener's window; it closes once focus leaves it.
 - [droplink.rs](crates/desktop/src/droplink.rs): links dragged into the browser open in a new tab. This is the OLE drop target on the main window (tab strip, sidebar, native panes); drops on a web page are handled by `bridge.js`.
 - [external.rs](crates/desktop/src/external.rs): links from other apps — a later launch hands its URL to the running browser over a named pipe — and `:default`, which registers the browser with Windows.
+- [page_trust.rs](crates/desktop/src/page_trust.rs): checks what a page asks of the shell against real keys, clicks and the current mode.
 - [page_colors.rs](crates/desktop/src/page_colors.rs): the colours of the engine-free `browser://` pages, applied per page and line as they're drawn.
 - [prompts.rs](crates/desktop/src/prompts.rs): the yes/no questions the bar asks for the engine, a site's permission request or saving a download, replacing Edge's keyboard-unreachable bubbles. The WebView2 side is [engines/webview2/permissions.rs](crates/desktop/src/engines/webview2/permissions.rs).
 - [downloads.rs](crates/desktop/src/downloads.rs): downloads, shell side: answering the "save it?" question, status-bar progress and the `:downloads` page. The WebView2 side (holding a download at the prompt, progress, cancel) is [engines/webview2/downloads.rs](crates/desktop/src/engines/webview2/downloads.rs).
@@ -199,6 +200,11 @@ Things that look changeable but aren't:
   with different arguments. Any new webview must use `BROWSER_ARGS`.
 - **Only the user can run shell commands.** `:te` must never become reachable from
   page content (IPC, injected scripts) or from the `:ai` assistant.
+- **Don't trust a page message.** The page scripts share their channel with the page, so
+  a page can send any of the bridge's messages itself, whatever `isTrusted` said. What a
+  message claims (a key pressed, a click, a copy) has to match something the shell saw
+  for itself: see [page_trust.rs](crates/desktop/src/page_trust.rs), and decide there for
+  every message you add.
 - **Don't monkey-patch `JSON.parse` or `Response.prototype.json` in page scripts.**
   YouTube's integrity checks detect it and refuse to play. Use `Object.defineProperty`
   on the specific properties instead.
