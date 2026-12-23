@@ -157,7 +157,7 @@ fn site_cookies(json: &str, site: &str) -> Result<Vec<Cookie>, String> {
 }
 
 /// Call one DevTools method; `then` gets its JSON result or the failure.
-fn cdp(
+pub(super) fn cdp(
     core: &ICoreWebView2,
     method: &str,
     params: String,

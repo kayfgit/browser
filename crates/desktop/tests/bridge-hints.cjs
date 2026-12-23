@@ -11,7 +11,7 @@ function script(name) {
   return readFileSync(join(__dirname, '../scripts', files[name]), 'utf8');
 }
 
-function page() {
+function page(extra = {}) {
   const listeners = new Map();
   const messages = [];
   const clicks = [];
@@ -65,10 +65,12 @@ function page() {
       windowListeners.get(type).push(fn);
     },
     PointerEvent: MouseEvent,
+    ...extra,
   };
   const fireWindow = (event) => {
     for (const listener of windowListeners.get(event.type) || []) listener(event);
   };
+  const nativePushState = History.prototype.pushState;
   const context = vm.createContext({
     window, document, MouseEvent, History,
     location: { href: 'https://example.test/' },
@@ -77,7 +79,7 @@ function page() {
     setTimeout(fn) { timers.push(fn); },
   });
   vm.runInContext(script('BRIDGE_JS'), context);
-  return { context, window, document, button, messages, clicks, timers, appended, fireWindow };
+  return { context, window, document, button, messages, clicks, timers, appended, fireWindow, nativePushState };
 }
 
 test('hinted button still clicks without selecting the pane under the mouse', () => {
@@ -436,4 +438,69 @@ test('glance clicks leave off, modifier clicks and clicks inside a glance alone'
     assert.equal(linkClick(p, opts), false, JSON.stringify(opts));
     assert.ok(!p.messages.some((m) => m.startsWith('glance-open:')), JSON.stringify(opts));
   }
+});
+
+// A page can dispatch any event it likes; only `isTrusted` tells them from real input.
+test('events a page makes up are ignored', () => {
+  const p = page();
+  const link = { ...p.button, tagName: 'A', href: 'https://example.test/next',
+    closest(s) { return s.split(',').some((x) => x.startsWith('a[href]')) ? this : null; } };
+  const send = (type, mode, extra) => {
+    p.window.__mode = mode;
+    link.dispatchEvent({ type, isTrusted: false, preventDefault() {}, stopPropagation() {},
+      stopImmediatePropagation() {}, ...extra });
+    p.timers.splice(0).forEach((fn) => fn());
+  };
+  send('click', 'normal', { button: 0 });
+  send('mouseover', 'normal');
+  send('contextmenu', 'normal');
+  send('keydown', 'insert', { key: 'Escape' });
+  send('keydown', 'passthrough', { key: 'Escape', shiftKey: true });
+  send('keydown', 'passthrough', { key: 's', ctrlKey: true });
+  p.fireWindow({ type: 'load', isTrusted: false });
+  assert.deepEqual(p.messages, []);
+  assert.equal(p.appended.length, 0, 'no shell menu for a made-up right click');
+});
+
+test('a made-up click on the shell menu does nothing, a real one does', () => {
+  const p = page();
+  const items = [];
+  p.document.createElement = () => {
+    const el = { style: {}, on: {}, appendChild() {}, remove() {}, contains() { return false; },
+      addEventListener(type, fn) { this.on[type] = fn; },
+      getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; } };
+    items.push(el);
+    return el;
+  };
+  p.button.dispatchEvent({ type: 'contextmenu', isTrusted: true, preventDefault() {} });
+  p.timers.splice(0).forEach((fn) => fn());
+  const source = items.find((el) => el.textContent === 'View page source');
+  source.on.click({ isTrusted: false, stopPropagation() {} });
+  assert.deepEqual(p.messages, []);
+  source.on.click({ isTrusted: true, stopPropagation() {} });
+  assert.deepEqual(p.messages, ['view-source']);
+});
+
+test('where the shell holds back the native menu, the page event is left alone', () => {
+  for (const pageCancels of [false, true]) {
+    const p = page();
+    p.window.__shellHoldsMenu = true;
+    const event = { type: 'contextmenu', isTrusted: true, defaultPrevented: false,
+      preventDefault() { this.defaultPrevented = true; } };
+    const native = event.preventDefault;
+    if (pageCancels) p.document.addEventListener('contextmenu', (e) => e.preventDefault());
+    p.button.dispatchEvent(event);
+    assert.equal(event.preventDefault, native, 'a page in another world must see its own event');
+    assert.equal(event.defaultPrevented, pageCancels);
+    p.timers.splice(0).forEach((fn) => fn());
+    assert.equal(p.appended.length, pageCancels ? 0 : 1);
+  }
+});
+
+test('address changes come from the engine where it reports them, without patching History', () => {
+  const listeners = {};
+  const p = page({ navigation: { addEventListener(type, fn) { listeners[type] = fn; } } });
+  assert.equal(p.context.History.prototype.pushState, p.nativePushState);
+  for (const navigationType of ['push', 'replace', 'traverse', null]) listeners.currententrychange({ navigationType });
+  assert.deepEqual(p.messages, ['url-changed', 'url-replaced', 'url-changed']);
 });

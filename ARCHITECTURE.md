@@ -81,11 +81,13 @@ keys typed in Normal mode back to the shell, which replays them
 ([shellkeys.rs](crates/desktop/src/shellkeys.rs)).
 
 **A message from a page.** Injected scripts ([crates/desktop/scripts/](crates/desktop/src/scripts.rs))
-call `window.__post("name")`. The IPC handler in
-[engines/webview2/mod.rs](crates/desktop/src/engines/webview2/mod.rs) matches the
-string and sends a `UserEvent` tagged with the page's view id.
-`App::route_engine_event` ([engines/events.rs](crates/desktop/src/engines/events.rs))
-drops events from closed views and handles a few itself for the tab that sent them
+call `window.__post("name")`. In WebView2 they run in a private world: they share the
+document with the page but not its `window`, so the page can't see them or send their
+messages ([engines/webview2/world.rs](crates/desktop/src/engines/webview2/world.rs)). In
+Servo and Trident they share the page's own. `decode_page_message`
+([engines/events.rs](crates/desktop/src/engines/events.rs)) turns the string into a
+`UserEvent`, tagged with the page's view id.
+`App::route_engine_event` drops events from closed views and handles a few itself for the tab that sent them
 (URL changes, pop-ups). Notifications (blocked redirects, pop-ups and downloads) go
 on to `on_user_event`. Anything else gets there only if it's listed in
 `active_ui_event` **and** comes from the active tab, so a background page can't
@@ -200,18 +202,24 @@ Things that look changeable but aren't:
   with different arguments. Any new webview must use `BROWSER_ARGS`.
 - **Only the user can run shell commands.** `:te` must never become reachable from
   page content (IPC, injected scripts) or from the `:ai` assistant.
-- **Don't trust a page message.** The page scripts share their channel with the page, so
-  a page can send any of the bridge's messages itself, whatever `isTrusted` said. What a
-  message claims (a key pressed, a click, a copy) has to match something the shell saw
-  for itself: see [page_trust.rs](crates/desktop/src/page_trust.rs), and decide there for
-  every message you add.
+- **Don't trust a page message.** In Servo and Trident the page scripts share their
+  channel with the page, so a page can send any of the bridge's messages itself. In
+  WebView2 it can't, but it can still dispatch made-up events at the scripts, which must
+  ignore any whose `isTrusted` is false. What a message claims (a key pressed, a click, a
+  copy) has to match something the shell saw for itself: see
+  [page_trust.rs](crates/desktop/src/page_trust.rs), and decide there for every message
+  you add.
 - **Don't monkey-patch `JSON.parse` or `Response.prototype.json` in page scripts.**
   YouTube's integrity checks detect it and refuse to play. Use `Object.defineProperty`
   on the specific properties instead.
-- **Page-to-shell messages go through `window.__post`**, never `window.ipc` directly:
-  wry aborts the whole process when a frame whose URL isn't http(s) posts.
-- **Match exact IPC strings before single-letter prefixes** in IPC handlers (`"ready"`
-  starts with `r`).
+- **Page-to-shell messages go through `window.__post`**, never `window.ipc`: anything a
+  page can call, it can forge, and wry aborts the whole process when a frame whose URL
+  isn't http(s) posts there. So WebView2 views have no wry IPC handler.
+- **Shell scripts belong in the private world.** Only a script that has to replace a
+  function the page calls runs in the page's own (`popguard.js`), and it leaves no name
+  there. Never use DevTools' `Runtime.enable`: sites detect it and treat you as a bot.
+- **Match exact message strings before single-letter prefixes** in
+  `decode_page_message` (`"ready"` starts with `r`).
 - **Page events must be handled in `route_engine_event` or listed in
   `active_ui_event`** (`engines/events.rs`); anything else is silently dropped.
 - **Don't use a low-level keyboard hook (`WH_KEYBOARD_LL`).** Once WebView2 runs in the
@@ -250,7 +258,7 @@ Things that look changeable but aren't:
 **Make a page tell the shell something.**
 1. In a script under `crates/desktop/scripts/`, call `window.__post("my-event")`.
 2. Add a `UserEvent` variant in `app.rs`.
-3. Match `"my-event"` in the IPC handler in `engines/webview2/mod.rs` and send the
+3. Match `"my-event"` in `decode_page_message` in `engines/events.rs` and return the
    event.
 4. Let it through `App::route_engine_event` in `engines/events.rs`: list it in
    `active_ui_event` (accepted from the active tab only), or handle it right there if

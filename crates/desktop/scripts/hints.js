@@ -183,10 +183,13 @@
     var r = el.getBoundingClientRect();
     var o = { bubbles: true, cancelable: true, view: window,
               clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
+    // The bridge ignores events a page makes up; these are ours.
+    window.__hintFiring = true;
     ['pointerdown','mousedown','pointerup','mouseup','click'].forEach(function (t) {
       var C = t.indexOf('pointer') === 0 ? (window.PointerEvent || MouseEvent) : MouseEvent;
       try { el.dispatchEvent(new C(t, o)); } catch (e) {}
     });
+    window.__hintFiring = false;
   }
   // The real link a hinted element is (or sits in), or null.
   function linkOf(el) {

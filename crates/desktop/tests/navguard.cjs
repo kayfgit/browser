@@ -7,6 +7,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
 const NAVGUARD_JS = readFileSync(join(__dirname, '../scripts/navguard.js'), 'utf8');
+const POPGUARD_JS = readFileSync(join(__dirname, '../scripts/popguard.js'), 'utf8');
 
 function doc() {
   const listeners = {};
@@ -27,7 +28,9 @@ function page() {
   };
   window.top = window;
   const context = vm.createContext({ window, document: doc(), location: { origin: 'https://site.test' }, URL });
-  const run = () => vm.runInContext(NAVGUARD_JS, context);
+  // As an engine with one world for page and shell composes them (Servo).
+  const run = () => vm.runInContext(
+    `(${POPGUARD_JS})(null, ${window.__adblockDefault !== false});\n${NAVGUARD_JS}`, context);
   return { context, window, messages, opened, run };
 }
 
@@ -44,6 +47,7 @@ test('adblock.redirect_guard off lets pop-ups through while blocking stays on', 
   const p = page();
   p.run();
   p.window.__settings = { redirectGuard: false };
+  p.window.__settingsChanged();
   assert.notEqual(p.window.open('https://ads.test/pop'), null);
   assert.deepEqual(p.messages, []);
 });
@@ -115,4 +119,73 @@ test('a sized pop-up nobody clicked for is still neutered', () => {
   p.run();
   assert.equal(p.window.open('https://ads.test/pop', 'x', 'width=500,height=600'), null);
   assert.deepEqual(p.opened, []);
+});
+
+// WebView2: `window.open` belongs to the page's world, the rest runs in the shell's. The
+// two windows are one event target with separate properties.
+function worlds() {
+  const target = new EventTarget();
+  const messages = [];
+  const opened = [];
+  const make = (props) => {
+    const window = Object.assign({
+      addEventListener: target.addEventListener.bind(target),
+      dispatchEvent: target.dispatchEvent.bind(target),
+      CustomEvent,
+    }, props);
+    window.top = window;
+    return vm.createContext({ window, document: doc(), location: { origin: 'https://site.test' }, URL });
+  };
+  const pageWorld = make({ open(u) { opened.push(u); return {}; } });
+  const shell = make({ __post(m) { messages.push(m); }, __guardChannel: 'secret' });
+  const loadPage = (on) => vm.runInContext(`(${POPGUARD_JS})("secret", ${on})`, pageWorld);
+  loadPage(true);
+  vm.runInContext(NAVGUARD_JS, shell);
+  return { page: pageWorld.window, shell: shell.window, messages, opened, loadPage };
+}
+
+test('the pop-up guard follows the shell across worlds and leaves no names in the page', () => {
+  const w = worlds();
+  assert.deepEqual(Object.keys(w.page).filter((k) => k.startsWith('__')), []);
+  assert.equal(w.page.open('https://ads.test/pop'), null);
+  assert.deepEqual(w.messages, ['popup-blocked:https://ads.test/pop']);
+  w.shell.__setAdblock(false);
+  assert.notEqual(w.page.open('https://elsewhere.test/'), null);
+  w.shell.__setAdblock(true);
+  w.shell.__settings = { redirectGuard: false };
+  w.shell.__settingsChanged();
+  assert.notEqual(w.page.open('https://elsewhere.test/'), null);
+});
+
+test('a reused window keeps one pop-up guard across worlds', () => {
+  const w = worlds();
+  const wrapped = w.page.open;
+  w.loadPage(false);
+  assert.equal(w.page.open, wrapped);
+  assert.notEqual(w.page.open('https://elsewhere.test/'), null);
+});
+
+test('a page that replaces built-in functions does not learn the guard\'s secret name', () => {
+  const w = worlds();
+  const learned = [];
+  const saved = [];
+  const spy = (proto, name, key) => {
+    const native = Object.getOwnPropertyDescriptor(proto, name);
+    saved.push([proto, name, native]);
+    Object.defineProperty(proto, name, { ...native, [key]: function (...args) {
+      learned.push(this && this.type, ...args.map((a) => a && a.type));
+      return native[key].apply(this, args);
+    } });
+  };
+  spy(Event.prototype, 'preventDefault', 'value');
+  spy(Event.prototype, 'stopImmediatePropagation', 'value');
+  spy(CustomEvent.prototype, 'detail', 'get');
+  try {
+    w.shell.__setAdblock(false);
+    w.shell.__setAdblock(true);
+  } finally {
+    for (const [proto, name, native] of saved) Object.defineProperty(proto, name, native);
+  }
+  assert.deepEqual(learned.filter((t) => t === 'secret'), []);
+  assert.equal(w.page.open('https://ads.test/pop'), null, 'and it still follows the switch');
 });

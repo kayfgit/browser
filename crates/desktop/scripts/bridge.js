@@ -40,7 +40,11 @@
   function origin(e) {
     return (e.composedPath && e.composedPath()[0]) || e.target;
   }
+  // A page can dispatch any event it likes; those say so here. (`undefined` is an engine
+  // that has no such property.)
+  function madeUp(e) { return e.isTrusted === false; }
   document.addEventListener('keydown', function (e) {
+    if (madeUp(e)) return;
     var m = window.__mode;
     if (m === 'insert') {
       // Light field typing: Esc leaves. Ctrl+V is left alone so it pastes into the field
@@ -129,6 +133,8 @@
   // The keyboard hook takes the keyboard back from a hold on Esc or on any shell key,
   // and from a script `.focus()` (no click) on the next key.
   function onClick(e) {
+    // Hint mode's own click counts where it had to dispatch one.
+    if (madeUp(e) && !window.__hintFiring) return;
     if (window.__mode && window.__mode !== 'normal') return;
     var kind = classify(origin(e));
     if (kind === 'field') { post('page-edit'); return; }
@@ -166,7 +172,7 @@
     __paneDrag = (e.isTrusted && e.button === 0 && e.ctrlKey) ? { x: e.screenX, y: e.screenY } : null;
   }, true);
   document.addEventListener('pointermove', function (e) {
-    if (!__paneDrag) return;
+    if (!__paneDrag || madeUp(e)) return;
     if (!(e.buttons & 1)) { __paneDrag = null; return; }
     if (Math.hypot(e.screenX - __paneDrag.x, e.screenY - __paneDrag.y) < 24) return;
     __paneDrag = null;
@@ -238,6 +244,7 @@
     dim.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:rgba(0,0,0,.55);';
     dim.addEventListener('click', function (e) {
       e.stopPropagation();
+      if (madeUp(e)) return;
       post('glance-close');
     }, true);
     (document.fullscreenElement || document.documentElement).appendChild(dim);
@@ -286,7 +293,7 @@
   }
   if (firstRun) {
     window.addEventListener('dragover', function (e) {
-      if (!e.defaultPrevented && linkDrag(e)) {
+      if (!madeUp(e) && !e.defaultPrevented && linkDrag(e)) {
         e.preventDefault();
         try { e.dataTransfer.dropEffect = 'link'; } catch (_) {}
         // The shell only opens a dropped link if it saw the drag (see page_trust.rs).
@@ -294,7 +301,7 @@
       }
     });
     window.addEventListener('drop', function (e) {
-      if (e.defaultPrevented || !linkDrag(e) || !setting('dropLinks')) return;
+      if (madeUp(e) || e.defaultPrevented || !linkDrag(e) || !setting('dropLinks')) return;
       var url = droppedLink(e.dataTransfer);
       if (!url) return;
       e.preventDefault();
@@ -312,6 +319,7 @@
     post('link-hover:' + href);
   }
   document.addEventListener('mouseover', function (e) {
+    if (madeUp(e)) return;
     var a = (e.target && e.target.closest) ? e.target.closest('a[href]') : null;
     var href = (a && a.href && !/^javascript:/i.test(a.href)) ? a.href : '';
     reportHover(href);
@@ -325,7 +333,7 @@
   if (firstRun) window.addEventListener('blur', function () { reportHover(''); });
   // Tell the shell once the page is up so it can reclaim keyboard focus — works
   // for both URL and with_html content, independent of native load events.
-  if (firstRun) window.addEventListener('load', function () { post('page-ready'); });
+  if (firstRun) window.addEventListener('load', function (e) { if (!madeUp(e)) post('page-ready'); });
   // Mirror HTML fullscreen (e.g. clicking YouTube's fullscreen button) to the
   // shell: it fullscreens the window so the page fills the screen and the bars
   // hide. wry exposes no native fullscreen-element event on Windows, so we detect
@@ -350,6 +358,7 @@
     if (++__curChecks < 20) __curTimer = setTimeout(cursorCheck, 500);
   }
   document.addEventListener('mousemove', function (e) {
+    if (madeUp(e)) return;
     __curX = e.clientX; __curY = e.clientY; __curHidden = false; __curChecks = 0;
     if (!__curTimer) __curTimer = setTimeout(cursorCheck, 500);
   }, { capture: true, passive: true });
@@ -382,7 +391,14 @@
   var __ctxMenu = null;
   function ctxClose() { if (__ctxMenu) { __ctxMenu.remove(); __ctxMenu = null; } }
   document.addEventListener('contextmenu', function (e) {
-    if (window.__shellNativeContextMenu || !setting('ownMenu')) return;
+    if (madeUp(e) || window.__shellNativeContextMenu || !setting('ownMenu')) return;
+    // Where the shell itself holds back the native menu (WebView2, see its menu.rs) the
+    // event needs no cancelling, so what the page did with it shows once it's over.
+    if (window.__shellHoldsMenu) {
+      ctxClose();
+      setTimeout(function () { ctxTurn(e, e.defaultPrevented); }, 0);
+      return;
+    }
     // A page with its own right-click menu (YouTube's player) says so by cancelling the
     // event in its handler, which runs after this one; then only its menu should show.
     // Note whether it does, cancel the broken native menu ourselves either way, and
@@ -392,13 +408,14 @@
     e.preventDefault = function () { pageMenu = true; return cancel.call(e); };
     cancel.call(e);
     ctxClose();
-    setTimeout(function () {
-      if (!pageMenu) { ctxOpen(e); return; }
-      // The page's menu closes when the page loses focus, which the shell's focus
-      // reclaim does within a second: let the page keep it, as for a control click.
-      if (!window.__mode || window.__mode === 'normal') post('page-hold');
-    }, 0);
+    setTimeout(function () { ctxTurn(e, pageMenu); }, 0);
   }, true);
+  function ctxTurn(e, pageMenu) {
+    if (!pageMenu) { ctxOpen(e); return; }
+    // The page's menu closes when the page loses focus, which the shell's focus
+    // reclaim does within a second: let the page keep it, as for a control click.
+    if (!window.__mode || window.__mode === 'normal') post('page-hold');
+  }
   function ctxOpen(e) {
     var items = [];
     var sel = '';
@@ -427,7 +444,9 @@
       item.addEventListener('mouseenter', function () { item.style.background = '#0a84ff'; });
       item.addEventListener('mouseleave', function () { item.style.background = ''; });
       item.addEventListener('click', function (ev) {
-        ev.stopPropagation(); ctxClose(); post(spec[1]);
+        ev.stopPropagation();
+        if (madeUp(ev)) return;
+        ctxClose(); post(spec[1]);
       });
       menu.appendChild(item);
     });
@@ -453,14 +472,19 @@
   // shown URL (replaceState adds no history entry — recording it would spam the
   // stack with scroll/query rewrites and drift from the engine's own history).
   //
-  // Patch History.PROTOTYPE with a dynamic `this` — NEVER `history.pushState
+  // Chromium's Navigation API reports each of them without touching the page. Elsewhere,
+  // patch History.PROTOTYPE with a dynamic `this` — NEVER `history.pushState
   // .bind(history)`. An instance-bound wrapper captured on the initial empty
   // document keeps validating URLs against that stale `about:blank` document after
   // Chromium reuses the window for the real page, so the page's own pushState
   // throws SecurityError and its SPA router dies mid-navigation (YouTube: red bar
   // stuck at ~75%, URL never updates, page half-hydrated). The prototype method
   // with the caller's own `this` always resolves against the live document.
-  if (firstRun) {
+  if (firstRun && window.navigation && window.navigation.addEventListener) {
+    window.navigation.addEventListener('currententrychange', function (e) {
+      if (e.navigationType) post(e.navigationType === 'replace' ? 'url-replaced' : 'url-changed');
+    });
+  } else if (firstRun) {
     var __pushState = History.prototype.pushState;
     var __replaceState = History.prototype.replaceState;
     History.prototype.pushState = function () {

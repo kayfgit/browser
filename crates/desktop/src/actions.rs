@@ -1000,7 +1000,9 @@ impl App {
         .map(|(name, key)| format!("{name}:{}", self.config.setting(key)))
         .collect::<Vec<_>>()
         .join(",");
-        format!("window.__settings={{{flags}}};")
+        format!(
+            "window.__settings={{{flags}}};window.__settingsChanged&&window.__settingsChanged();"
+        )
     }
 
     /// Hand the number settings that live outside the config to what uses them: how

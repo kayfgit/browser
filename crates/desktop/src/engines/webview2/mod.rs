@@ -10,16 +10,18 @@ mod extensions;
 mod favicon;
 mod input;
 mod keys;
+mod menu;
 mod navigation;
 pub(crate) mod permissions;
 pub(crate) mod popups;
 mod suspension;
+mod world;
 
 use crate::tabs::{
     deproxy_translate, is_translate_proxy, origin_of, ublock_extensions_dir, url_is_ad_host,
     PageState,
 };
-use crate::{UserEvent, BRIDGE_JS, CARET_JS, FEATURES_JS, FIND_JS, IPC_PRELUDE, NAVGUARD_JS};
+use crate::{UserEvent, BRIDGE_JS, CARET_JS, FEATURES_JS, FIND_JS, NAVGUARD_JS};
 use anyhow::Result;
 use browser_engine::{
     BrowsingData, Completion, DataKind, EngineResult, EngineView, ExtensionInfo, Extensions,
@@ -177,7 +179,7 @@ fn build_view(
     let page = PageState::default();
     page.begin_load();
     let load_state = page.clone();
-    let ipc_proxy = proxy.clone();
+    let page_proxy = proxy.clone();
     let load_proxy = proxy.clone();
     let view_id = identity.id;
     let nav_proxy = proxy.clone();
@@ -228,6 +230,8 @@ fn build_view(
     // bundled ad blocker itself is installed and switched on/off after the build (see
     // `sync_bundled_blocker`), never through wry's builder-time loading.
     builder = builder.with_browser_extensions_enabled(true);
+    // Links the pop-up guard in the page's world to the shell's scripts in theirs.
+    let guard = world::secret().map_err(|e| anyhow::anyhow!("{e}"))?;
     // The diagnostic probe below, off unless asked for: pages can send its messages too.
     let yt_debug = std::env::var("BROWSER_YT_DEBUG").is_ok();
     builder = builder
@@ -247,75 +251,17 @@ fn build_view(
         // Browser process flags — see BROWSER_ARGS. MUST match every other
         // webview (terminal included) or WebView2 creation fails with 0x8007139F.
         .with_additional_browser_args(browser_args())
-        // The redirect/popup guard (popunder neutering + redirect intent) is injected
-        // into EVERY frame (for_main_only = false), not just the top document: scummy
-        // sites drive popunders from cross-origin player/ad iframes, which a
-        // main-frame-only injection would leave unguarded. (Blocking the ads
-        // themselves is uBO Lite's.) It starts in the shell's current
-        // state (baked as `__adblockDefault`), which every document load then corrects
-        // to the LIVE state (see `UserEvent::SyncAdblock`); `:ads` flips it in the top
-        // frame via `__setAdblock` (sub-frames adopt it on reload).
-        // `window.ipc` is absent in sub-frames, so the blocker's status reports are
-        // main-frame-only (guarded), but the neutering itself is universal.
+        // The pop-up guard is the one shell script in the page's own world (see `world` for
+        // the rest), since it replaces the page's `window.open`. It goes into EVERY frame
+        // (for_main_only = false), not just the top document: scummy sites drive popunders
+        // from cross-origin player/ad iframes. It starts in the shell's current state,
+        // which every document load then corrects to the LIVE state (see
+        // `UserEvent::SyncAdblock`); `:ads` flips it in the top frame, and sub-frames
+        // adopt it on reload.
         .with_initialization_script_for_main_only(
-            {
-                let ab = opts.adblock;
-                format!("{IPC_PRELUDE}\nwindow.__adblockDefault={ab};\n{NAVGUARD_JS}")
-            },
+            crate::scripts::pop_guard(Some(&guard), opts.adblock),
             false,
         )
-        // The shell bridge (keybindings, focus reclaim, hint mode) and the page-
-        // feature toggles stay MAIN-FRAME-ONLY — focus/IPC plumbing must not run
-        // per iframe. They start in the shell's current state too, so a tab opened
-        // while a toggle is active is already in that state. `extra_init` (e.g.
-        // research-mode DOM pruning) is appended last.
-        .with_initialization_script({
-            let (m, c, v, sb) = (opts.mute, opts.no_css, opts.no_video, opts.no_scrollbar);
-            let mut init = format!(
-                "{IPC_PRELUDE}\n{BRIDGE_JS}\n{FIND_JS}\n{CARET_JS}\n\
-                 window.__featureDefaults={{mute:{m},css:{c},video:{v},scrollbar:{sb}}};\n{FEATURES_JS}"
-            );
-            if !extra_init.is_empty() {
-                init.push('\n');
-                init.push_str(extra_init);
-            }
-            // TEMPORARY diagnostic probe (BROWSER_YT_DEBUG=1): logs YouTube SPA
-            // navigation events, JS errors and youtubei fetch completions to
-            // %TEMP%\ytprobe.log, and auto-clicks the first shorts thumbnail.
-            if yt_debug {
-                init.push('\n');
-                init.push_str(YT_PROBE_JS);
-            }
-            init
-        })
-        .with_ipc_handler(move |req| match req.body().as_str() {
-            // A trusted click/keypress on a real cross-site link or submit control:
-            // authorise the cross-site top navigation it's about to trigger. Stamped
-            // directly so it beats that navigation to the native guard.
-            "nav-intent" => {
-                if let Ok(mut g) = intent_set.lock() {
-                    *g = Some(std::time::Instant::now());
-                }
-            }
-            // TEMPORARY: YT_PROBE_JS diagnostics (BROWSER_YT_DEBUG=1) — append to
-            // %TEMP%\ytprobe.log. Remove with the probe when the bug is solved.
-            body if yt_debug && body.starts_with("dbg:") => {
-                use std::io::Write;
-                if let Ok(mut f) = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(std::env::temp_dir().join("ytprobe.log"))
-                {
-                    let _ = writeln!(f, "{}", &body[4..]);
-                }
-            }
-            // Everything else is the engine-neutral bridge protocol.
-            body => {
-                if let Some(event) = super::events::decode_page_message(body) {
-                    let _ = ipc_proxy.send_event(event);
-                }
-            }
-        })
         // Backup focus reclaim for non-JS tabs (page-ready covers JS tabs), and the
         // tab strip's load progress: `Started` is WebView2's ContentLoading (a
         // navigation committed and content is arriving — this catches link clicks and
@@ -366,8 +312,7 @@ fn build_view(
             // Honours `:ads` and `adblock.redirect_guard` live.
             if adblock_on.load(Ordering::Relaxed) && live.setting("adblock.redirect_guard") {
                 let src = nav_origin.lock().unwrap().clone();
-                if crate::blocklist::blocks_navigation(&blocker, &url, &src)
-                    || url_is_ad_host(&url)
+                if crate::blocklist::blocks_navigation(&blocker, &url, &src) || url_is_ad_host(&url)
                 {
                     let _ = nav_proxy.send_event(UserEvent::RedirectBlocked(url));
                     return false;
@@ -446,10 +391,64 @@ fn build_view(
     if disable_js {
         builder = builder.with_javascript_disabled();
     }
+    // TEMPORARY: YT_PROBE_JS logs YouTube SPA navigation events, JS errors and youtubei
+    // fetch completions to %TEMP%\ytprobe.log. It watches the page's own objects, so it
+    // runs in the page's world and reports the way any page could. Remove with the probe.
+    if yt_debug {
+        builder = builder
+            .with_initialization_script(YT_PROBE_JS)
+            .with_ipc_handler(|req| {
+                use std::io::Write;
+                let Some(line) = req.body().strip_prefix("dbg:") else {
+                    return;
+                };
+                if let Ok(mut f) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(std::env::temp_dir().join("ytprobe.log"))
+                {
+                    let _ = writeln!(f, "{line}");
+                }
+            });
+    }
     let webview = builder
         .build_as_child(parent)
         .map_err(|e| anyhow::anyhow!("{e}"))?;
     verify_storage(&webview, identity.storage)?;
+    // Hold back WebView2's own right-click menu where the shell draws one. Without
+    // JavaScript the page keeps the native menu.
+    let shell_menu = !disable_js && menu::install(&webview).is_ok();
+    // The shell's scripts, starting in the shell's current state, so a tab opened while a
+    // toggle is active is already in that state. `extra_init` (e.g. research-mode DOM
+    // pruning) goes last.
+    let scripts = {
+        let (m, c, v, sb) = (opts.mute, opts.no_css, opts.no_video, opts.no_scrollbar);
+        let ab = opts.adblock;
+        format!(
+            "window.__adblockDefault={ab};\nwindow.__shellHoldsMenu={shell_menu};\n\
+             window.__shellNativeContextMenu={};\n\
+             window.__featureDefaults={{mute:{m},css:{c},video:{v},scrollbar:{sb}}};\n\
+             {NAVGUARD_JS}\n{BRIDGE_JS}\n{FIND_JS}\n{CARET_JS}\n{FEATURES_JS}\n{extra_init}",
+            !shell_menu
+        )
+    };
+    let world = world::install(&webview, &scripts, &guard, move |body| match body {
+        // A trusted click/keypress on a real cross-site link or submit control:
+        // authorise the cross-site top navigation it's about to trigger. Stamped
+        // directly so it beats that navigation to the native guard.
+        "nav-intent" => {
+            if let Ok(mut g) = intent_set.lock() {
+                *g = Some(std::time::Instant::now());
+            }
+        }
+        // Everything else is the engine-neutral bridge protocol.
+        body => {
+            if let Some(event) = super::events::decode_page_message(body) {
+                let _ = page_proxy.send_event(event);
+            }
+        }
+    })
+    .map_err(|e| anyhow::anyhow!("setting up the page's shell scripts: {e}"))?;
     // Bring the bundled ad blocker to the shell's state in this webview's profile. The
     // regular profile is shared by every tab, so once per run is enough (`:ads` re-syncs
     // all of them); each InPrivate webview has a fresh profile of its own.
@@ -494,6 +493,7 @@ fn build_view(
     Ok((
         WebView2View {
             inner: webview,
+            world: Some(world),
             popup_parent,
             identity,
             nav_intent,
@@ -538,7 +538,7 @@ const YT_PROBE_JS: &str = r#"
   if (location.hostname.indexOf('youtube.com') === -1) return;
   var isTop = false; try { isTop = (window.top === window); } catch (e) {}
   if (!isTop) return;
-  function log(m) { try { window.__post('dbg:' + Date.now() + ' ' + m); } catch (e) {} }
+  function log(m) { try { window.ipc.postMessage('dbg:' + Date.now() + ' ' + m); } catch (e) {} }
   // Did ADBLOCK_JS's window-keyed guard already fire on THIS window? If the flag is
   // set before any of its per-document work could have run here, the guard swallowed
   // the whole script for this document.
@@ -638,6 +638,8 @@ const YT_PROBE_JS: &str = r#"
 
 struct WebView2View {
     inner: WebView,
+    /// Where the shell's scripts run; none in the engine keepalive, which has no page.
+    world: Option<world::World>,
     /// The window this page's pop-ups open in (its own), updated when it moves.
     popup_parent: std::rc::Rc<std::cell::Cell<isize>>,
     _context: Option<wry::WebContext>,
@@ -699,6 +701,7 @@ pub(crate) fn keep_alive(parent: &Window) -> Result<Box<dyn EngineView>> {
     let _ = suspension::suspend(&inner);
     Ok(Box::new(WebView2View {
         inner,
+        world: None,
         popup_parent: Default::default(),
         _context: isolated_context,
         identity: browser_engine::ViewIdentity {
@@ -751,9 +754,10 @@ impl EngineView for WebView2View {
         self.inner.focus_parent().map_err(|e| e.to_string())
     }
     fn evaluate_script(&self, script: &str) -> EngineResult {
-        self.inner
-            .evaluate_script(script)
-            .map_err(|e| e.to_string())
+        match &self.world {
+            Some(world) => world.run(script),
+            None => Err("this view has no page".into()),
+        }
     }
     fn open_devtools(&self) -> EngineResult {
         self.inner.open_devtools();

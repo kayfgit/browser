@@ -75,12 +75,13 @@ fn init_script(opts: &WebView2Options<'_>) -> String {
         opts.adblock,
     );
     format!(
-        "if(window === window.top) {{\n{}\nwindow.__mode='normal';\n{}\n{}\n{}\nwindow.__adblockDefault={ab};\n{}\n{}\nwindow.__featureDefaults={{mute:{m},css:{c},video:{v},scrollbar:{sb}}};\n{}\n{}\n}}",
+        "if(window === window.top) {{\n{}\nwindow.__mode='normal';\n{}\n{}\n{}\nwindow.__adblockDefault={ab};\n{}\n{}\n{}\nwindow.__featureDefaults={{mute:{m},css:{c},video:{v},scrollbar:{sb}}};\n{}\n{}\n}}",
         include_str!("servo/bridge.js"),
         crate::BRIDGE_JS,
         crate::FIND_JS,
         crate::CARET_JS,
         crate::ADBLOCK_JS,
+        crate::scripts::pop_guard(None, ab),
         crate::NAVGUARD_JS,
         crate::FEATURES_JS,
         opts.extra_init

@@ -1,17 +1,14 @@
 //! The JavaScript the browser injects into pages, one file each under
-//! `crates/desktop/scripts/`. Every web view gets `IPC_PRELUDE`, `BRIDGE_JS`,
-//! `FIND_JS`, `CARET_JS` and `FEATURES_JS`, plus `NAVGUARD_JS` (in its own init script
-//! on WebView2); Servo views also get `ADBLOCK_JS`; `RESEARCH_JS` only in `:research`
-//! tabs; `HINT_JS` on demand.
-
-/// Defines `window.__post`, the ONE safe path for page→shell IPC, prepended to every
-/// injected bundle so it exists before anything posts. wry builds an `http::Uri` from
-/// the *sender frame's* URL and `unwrap()`s it (`webview2/mod.rs`); a post from a frame
-/// whose URL isn't a valid http(s) URI — a `file://` page, or an `about:blank` / `data:`
-/// / `blob:` ad iframe — panics inside the FFI callback and ABORTS the whole process.
-/// So `__post` only forwards when the frame is http(s); elsewhere it silently drops the
-/// message (those pages lose IPC niceties like focus-reclaim, but they no longer crash).
-pub(crate) const IPC_PRELUDE: &str = include_str!("../scripts/ipc-prelude.js");
+//! `crates/desktop/scripts/`. Every web view gets `BRIDGE_JS`, `FIND_JS`, `CARET_JS` and
+//! `FEATURES_JS`; WebView2 and Servo views also `NAVGUARD_JS` and the pop-up guard
+//! ([`pop_guard`]); Servo views `ADBLOCK_JS`; `RESEARCH_JS` only in `:research` tabs;
+//! `HINT_JS` and `SCROLL_JS` on demand.
+//!
+//! On WebView2 all but the pop-up guard run in a private world the page can't reach
+//! (`engines::webview2::world`). Servo and Trident have no such thing: there the scripts
+//! share the page's `window`, so what they post is only a claim (see `page_trust`).
+//!
+//! They post to the shell with `window.__post(string)`, which each engine provides.
 
 /// Injected into every page: the page half of the mode system. It reads a synchronous
 /// `window.__mode` flag (kept in sync by the shell) and, per mode, handles the keys
@@ -26,6 +23,10 @@ pub(crate) const BRIDGE_JS: &str = include_str!("../scripts/bridge.js");
 /// The shell collects the typed label and calls `__hintInput`; the page filters
 /// badges and, on an exact match, clicks the target and reports back via IPC.
 pub(crate) const HINT_JS: &str = include_str!("../scripts/hints.js");
+
+/// Injected on demand, before `HINT_JS`, for scroll hints: finds the scrollable boxes and
+/// scrolls the picked one (`window.__scrollMove`).
+pub(crate) const SCROLL_JS: &str = include_str!("../scripts/scroll.js");
 
 /// Injected into `:research` tabs. Strips the heavy/noisy stuff (video, audio,
 /// embeds, ad/social iframes) on document-create and as the page mutates, while
@@ -46,12 +47,20 @@ pub(crate) const RESEARCH_JS: &str = include_str!("../scripts/research.js");
 #[cfg(windows)]
 pub(crate) const ADBLOCK_JS: &str = include_str!("../scripts/adblock.js");
 
-/// The redirect/popup guard, injected into every web tab (all frames) while adblock is on:
-/// reports a trusted cross-site gesture (`nav-intent`, the signal the native redirect
-/// guard needs) and neuters scripted cross-origin `window.open` popunders. It owns the
-/// live toggle: the shell flips it via `window.__setAdblock` on `:ads` and bakes the
-/// initial value as `__adblockDefault` per tab.
+/// The page half of the redirect guard: reports a trusted cross-site gesture (`nav-intent`,
+/// the signal the native redirect guard needs). It owns the live ad-blocking toggle: the
+/// shell flips it via `window.__setAdblock` on `:ads` and bakes the initial value as
+/// `__adblockDefault` per tab. It passes the state on to the pop-up guard ([`pop_guard`]).
 pub(crate) const NAVGUARD_JS: &str = include_str!("../scripts/navguard.js");
+
+/// The script that neuters scripted cross-origin `window.open` pop-unders, for every frame.
+/// It has to run in the page's own world. `channel` is a secret name linking it to
+/// `NAVGUARD_JS` in the shell's world, or `None` where the two share one; `on` is whether
+/// blocking starts on.
+pub(crate) fn pop_guard(channel: Option<&str>, on: bool) -> String {
+    let guard = include_str!("../scripts/popguard.js");
+    format!("({guard})({}, {on});", serde_json::json!(channel))
+}
 
 /// Live page-feature toggles, injected into every web tab. Four independent flags,
 /// each seeded from `window.__featureDefaults` (baked per tab from the shell's state)
@@ -62,7 +71,7 @@ pub(crate) const NAVGUARD_JS: &str = include_str!("../scripts/navguard.js");
 ///   * `scrollbar` — hide the page's scrollbars.
 ///
 /// (Pop-up/popunder blocking lives under `:ads` — the native new-window handler plus
-/// the all-frames `window.open` neuter in [`NAVGUARD_JS`].)
+/// the all-frames `window.open` neuter, [`pop_guard`].)
 ///
 /// Mirrors the `:ads` pattern so `:mute`/`:css` apply instantly to all tabs.
 pub(crate) const FEATURES_JS: &str = include_str!("../scripts/features.js");
