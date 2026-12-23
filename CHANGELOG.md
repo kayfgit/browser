@@ -2,6 +2,11 @@
 
 ## [0.20.1](https://github.com/kayfgit/browser/compare/v0.20.0...v0.20.1) (2026-12-23)
 
+**TL;DR**
+- Security fix, worth updating for: the browser now checks that a key press or click really came from you before acting on what a web page asks, so a page can't make the browser press keys or copy things by itself.
+- Dropping a link to a local file onto a page no longer opens it. Web links still work.
+- Servo now closes together with the browser, even with its right-click menu open. An installed Servo updates itself after the browser does.
+
 
 ### Bug Fixes
 
