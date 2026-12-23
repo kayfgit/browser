@@ -82,6 +82,7 @@ mod progress;
 mod prompts;
 mod pty_term;
 mod read_view;
+mod savefile;
 mod schemes;
 mod scripts;
 mod session;

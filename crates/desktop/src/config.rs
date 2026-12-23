@@ -1248,10 +1248,9 @@ pub(crate) fn load_custom_scheme(name: &str) -> Option<crate::pty_term::TermStyl
 /// Persist a downloaded scheme under its canonical key. Returns the display name.
 pub(crate) fn save_custom_scheme(file: &SchemeFile) -> Result<String, String> {
     let dir = schemes_dir().ok_or("no data directory available")?;
-    std::fs::create_dir_all(&dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
     let path = dir.join(format!("{}.toml", scheme_key(&file.name)));
     let s = toml::to_string_pretty(file).map_err(|e| e.to_string())?;
-    std::fs::write(&path, s).map_err(|e| format!("writing {}: {e}", path.display()))?;
+    crate::savefile::write(&path, &s).map_err(|e| format!("writing {}: {e}", path.display()))?;
     Ok(file.name.clone())
 }
 
@@ -1265,6 +1264,7 @@ pub(crate) fn custom_scheme_names() -> Vec<String> {
     };
     let mut names: Vec<String> = entries
         .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "toml"))
         .filter_map(|e| {
             let s = std::fs::read_to_string(e.path()).ok()?;
             toml::from_str::<SchemeFile>(&s).ok().map(|f| f.name)
@@ -1286,14 +1286,11 @@ pub(crate) fn load() -> Config {
         .unwrap_or_default()
 }
 
-/// Persist the config (best-effort; failures are ignored, like the session writer).
+/// Persist the config (best-effort; a failure is only logged).
 pub(crate) fn save(cfg: &Config) {
     let Some(path) = config_path() else { return };
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
     if let Ok(s) = toml::to_string_pretty(&for_disk(cfg)) {
-        let _ = std::fs::write(path, s);
+        crate::savefile::write_or_log(&path, &s);
     }
 }
 

@@ -151,6 +151,7 @@ consistent, with tests):
 - [adblock.rs](crates/desktop/src/adblock.rs): the ad-blocking switch and the flag shared with every tab, and which blocker each engine uses.
 - [config.rs](crates/desktop/src/config.rs): the persisted customization (`config.toml`).
 - [session.rs](crates/desktop/src/session.rs): what's saved on `:w` and restored at launch.
+- [savefile.rs](crates/desktop/src/savefile.rs): how the browser's own files are saved, so a crash or power cut can't leave half of one.
 - [profiles.rs](crates/desktop/src/profiles.rs): named sessions (`:profile`, `:scratch`).
 
 Keyboard and focus:
@@ -218,6 +219,8 @@ Things that look changeable but aren't:
 - **Shell scripts belong in the private world.** Only a script that has to replace a
   function the page calls runs in the page's own (`popguard.js`), and it leaves no name
   there. Never use DevTools' `Runtime.enable`: sites detect it and treat you as a bot.
+- **Save the browser's own files with `savefile::write`**, never `std::fs::write`, which
+  empties the old file before writing the new one.
 - **Match exact message strings before single-letter prefixes** in
   `decode_page_message` (`"ready"` starts with `r`).
 - **Page events must be handled in `route_engine_event` or listed in

@@ -283,10 +283,7 @@ fn read_trimmed(name: &str) -> Option<String> {
 
 fn write_file(name: &str, value: &str) {
     let Some(path) = data_file(name) else { return };
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let _ = std::fs::write(&path, value.trim());
+    crate::savefile::write_or_log(&path, value.trim());
 }
 
 pub(crate) fn load_key() -> Option<String> {
@@ -328,16 +325,13 @@ pub(crate) fn load_chats() -> Vec<AiChat> {
         .unwrap_or_default()
 }
 
-/// Persist all conversations (best-effort; failures are ignored).
+/// Persist all conversations (best-effort; a failure is only logged).
 pub(crate) fn save_chats(chats: &[AiChat]) {
     let Some(path) = data_file("groq.chats.json") else {
         return;
     };
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
     if let Ok(s) = serde_json::to_string(chats) {
-        let _ = std::fs::write(path, s);
+        crate::savefile::write_or_log(&path, &s);
     }
 }
 
