@@ -65,17 +65,14 @@ pub(crate) fn load() -> Vec<Bookmark> {
         .unwrap_or_default()
 }
 
-/// Persist the list (best-effort; failures are ignored, like the session/config writers).
+/// Persist the list (best-effort; a failure is only logged).
 pub(crate) fn store(items: &[Bookmark]) {
     let Some(path) = path() else { return };
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
     let file = SavedFile {
         items: items.to_vec(),
     };
     if let Ok(s) = toml::to_string_pretty(&file) {
-        let _ = std::fs::write(path, s);
+        crate::savefile::write_or_log(&path, &s);
     }
 }
 

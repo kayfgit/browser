@@ -258,11 +258,8 @@ pub fn backup_path(path: &std::path::Path) -> PathBuf {
 }
 
 /// Write a session to an explicit path, creating the directory (best-effort;
-/// failures are ignored, like the config writer).
+/// a failure is only logged).
 pub fn save_to(path: &std::path::Path, session: &Session) {
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
     // Keep the version being replaced as `<file>.bak` — but only when it HAD tabs, so
     // a run of empty saves can't push the last real layout out of the backup — unless
     // `session.backup` is off.
@@ -272,7 +269,7 @@ pub fn save_to(path: &std::path::Path, session: &Session) {
         && std::fs::copy(path, backup_path(path)).is_ok();
     let result = toml::to_string(session)
         .map_err(|e| e.to_string())
-        .and_then(|text| std::fs::write(path, text).map_err(|e| e.to_string()));
+        .and_then(|text| crate::savefile::write(path, &text).map_err(|e| e.to_string()));
     crate::journal::log(
         "session",
         match result {
