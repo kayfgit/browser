@@ -60,6 +60,11 @@ node --test crates/desktop/tests/bridge-hints.cjs crates/desktop/tests/scroll-hi
 The last line tests the scripts injected into pages; it needs Node, and Chrome or Edge
 installed for the selection-mode test.
 
+If you add or update a library, also run `cargo deny --locked check advisories bans sources`
+(`cargo install cargo-deny`): it fails when one has a known security problem. Prefer updating
+it; if there's no fix, accept it in [deny.toml](deny.toml) with a reason and an end date. CI
+checks this when the libraries change, and once a week.
+
 ## Commit messages
 
 Releases are automated with [release-please](https://github.com/googleapis/release-please),

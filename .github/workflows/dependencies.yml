@@ -1,0 +1,35 @@
+name: Dependencies
+
+# Known security problems in the libraries the browser is built from (deny.toml says which
+# are accepted, and why). Separate from CI, so a problem published today doesn't block
+# unrelated pull requests: they only run it when they change the libraries. The weekly run
+# finds new ones, and GitHub mails its failures.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "**/Cargo.toml"
+      - Cargo.lock
+      - deny.toml
+      - .github/workflows/dependencies.yml
+  pull_request:
+    paths: *paths
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deny:
+    name: known problems in libraries
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          # The features and systems to check are in deny.toml.
+          arguments: --locked
+          command-arguments: advisories bans sources

@@ -1,0 +1,32 @@
+# What `cargo deny check advisories bans sources` accepts (.github/workflows/dependencies.yml).
+# It fails when a library the browser is built from has a known security problem.
+
+[graph]
+# The only system released so far. Libraries for others aren't in any build.
+targets = ["x86_64-pc-windows-msvc"]
+# With the optional Servo engine.
+all-features = true
+
+[advisories]
+yanked = "deny"
+unsound = "all"
+# Only for libraries the browser uses itself: what Servo builds on is Servo's choice.
+unmaintained = "workspace"
+# An entry whose library was updated or dropped must go.
+unused-ignored-advisory = "deny"
+# Say why it's safe to wait, and until when; after that date the check fails again.
+ignore = [
+    { id = "RUSTSEC-2026-0192", expiry = "2027-06-30", reason = "ttf-parser is unmaintained, with no known problem. It only reads fonts installed in Windows. Goes with the planned move to cosmic-text" },
+    { id = "RUSTSEC-2026-0459", expiry = "2027-06-30", reason = "Servo 0.6's SQLite; needs a newer Servo. Only for someone who can already write to Servo's own data folder" },
+    { id = "RUSTSEC-2026-0594", expiry = "2027-06-30", reason = "Servo 0.6's cookie library; needs a newer Servo. Doesn't affect Windows, which has no fork()" },
+    { id = "RUSTSEC-2023-0071", expiry = "2027-06-30", reason = "Servo 0.6's RSA for web pages; no fixed release listed. Could leak, through timing, a key a page made itself" },
+]
+
+[bans]
+# Servo alone brings dozens of duplicates; not a security matter.
+multiple-versions = "allow"
+
+[sources]
+# Everything comes from crates.io or this repository.
+unknown-registry = "deny"
+unknown-git = "deny"
