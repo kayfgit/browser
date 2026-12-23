@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.20.2](https://github.com/kayfgit/browser/compare/v0.20.1...v0.20.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* a crash or power cut while saving no longer damages the file ([#134](https://github.com/kayfgit/browser/issues/134)) ([febd800](https://github.com/kayfgit/browser/commit/febd800ed69360e842e31393a89694527a560d1a))
+* keep the browser's page scripts out of the page's reach ([#132](https://github.com/kayfgit/browser/issues/132)) ([7592708](https://github.com/kayfgit/browser/commit/75927082b4c6bae62d7162862f928ed98599aacc))
+* update libraries with known security problems, and check them in CI ([#135](https://github.com/kayfgit/browser/issues/135)) ([a6be36b](https://github.com/kayfgit/browser/commit/a6be36bd8a9a3a32f280cc4d111eae5452c8630e))
+
 ## [0.20.1](https://github.com/kayfgit/browser/compare/v0.20.0...v0.20.1) (2026-12-23)
 
 **TL;DR**
