@@ -102,37 +102,39 @@ impl Drop for Popup {
     }
 }
 
-// Smoke mode exercises the real native menu loop and dismisses only its own menu.
-// This timer runs on the same UI thread; it never injects keys or moves the pointer.
-static SMOKE_MENU_OPENED: AtomicBool = AtomicBool::new(false);
-unsafe extern "system" fn dismiss_smoke_menu(window: HWND, _: u32, _: usize, _: u32) {
-    unsafe {
-        let mut info = GUITHREADINFO {
-            cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
-            ..Default::default()
-        };
-        if GetGUIThreadInfo(GetWindowThreadProcessId(window, None), &mut info).is_ok()
-            && info.flags.0 & GUI_POPUPMENUMODE.0 != 0
-        {
-            SMOKE_MENU_OPENED.store(true, Ordering::Relaxed);
+// An open menu runs a message loop of its own, inside the event being handled, so
+// nothing else (a quit included) is acted on until it closes. While one is open this
+// timer closes it once the helper is to quit. It belongs to the thread, not the page's
+// window: that window goes with the browser, and its timers with it.
+static QUITTING: AtomicBool = AtomicBool::new(false);
+
+/// Close the open menu, and any opened from now on: the helper is quitting.
+pub fn close_menus() {
+    QUITTING.store(true, Ordering::Release);
+}
+
+unsafe extern "system" fn close_menu_if_quitting(_: HWND, _: u32, _: usize, _: u32) {
+    if QUITTING.load(Ordering::Acquire) {
+        unsafe {
             let _ = EndMenu();
         }
     }
 }
-struct MenuTimer(HWND, usize);
+struct MenuTimer(usize);
+impl MenuTimer {
+    fn start() -> Self {
+        Self(unsafe { SetTimer(None, 0, 100, Some(close_menu_if_quitting)) })
+    }
+}
 impl Drop for MenuTimer {
     fn drop(&mut self) {
         unsafe {
-            let _ = KillTimer(Some(self.0), self.1);
+            let _ = KillTimer(None, self.0);
         }
     }
 }
 
-pub fn show_context_menu(
-    window: &Window,
-    request: ContextMenu,
-    smoke: bool,
-) -> windows::core::Result<()> {
+pub fn show_context_menu(window: &Window, request: ContextMenu) -> windows::core::Result<()> {
     unsafe {
         let popup = Popup(CreatePopupMenu()?);
         let mut actions = Vec::new();
@@ -180,25 +182,7 @@ pub fn show_context_menu(
         if GetCursorPos(&mut pointer).is_ok() && WindowFromPoint(pointer) == hwnd(window) {
             point = pointer;
         }
-        let timer = if smoke {
-            SMOKE_MENU_OPENED.store(false, Ordering::Relaxed);
-            let id = SetTimer(
-                Some(hwnd(window)),
-                0x53455256,
-                100,
-                Some(dismiss_smoke_menu),
-            );
-            if id == 0 {
-                return Err(windows::core::Error::from_hresult(
-                    windows::core::HRESULT::from_win32(
-                        windows::Win32::Foundation::GetLastError().0,
-                    ),
-                ));
-            }
-            Some(MenuTimer(hwnd(window), id))
-        } else {
-            None
-        };
+        let timer = MenuTimer::start();
         let selected = TrackPopupMenu(
             popup.0,
             TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
@@ -210,12 +194,6 @@ pub fn show_context_menu(
         )
         .0 as usize;
         drop(timer);
-        if smoke && !SMOKE_MENU_OPENED.load(Ordering::Relaxed) {
-            return Err(windows::core::Error::new(
-                windows::Win32::Foundation::E_FAIL,
-                "Native popup menu did not open",
-            ));
-        }
         if let Some(Some(action)) = selected.checked_sub(1).and_then(|index| actions.get(index)) {
             request.select(*action);
         } else {
