@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.20.1](https://github.com/kayfgit/browser/compare/v0.20.0...v0.20.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* check what pages ask of the shell against real input ([#129](https://github.com/kayfgit/browser/issues/129)) ([1c41f1d](https://github.com/kayfgit/browser/commit/1c41f1d36ebec9f3ae446e192a5f07124091f607))
+* close the Servo helper with the browser, even with a menu open ([#130](https://github.com/kayfgit/browser/issues/130)) ([b2570d3](https://github.com/kayfgit/browser/commit/b2570d3225e59871130664d5b04e989d8022dd19))
+
 ## [0.20.0](https://github.com/kayfgit/browser/compare/v0.19.0...v0.20.0) (2026-12-22)
 
 **TL;DR**
