@@ -99,7 +99,7 @@ use draw::Painter;
 use find::FindState;
 use hints::HintAct;
 pub(crate) use scripts::{
-    BRIDGE_JS, CARET_JS, FEATURES_JS, FIND_JS, HINT_JS, IPC_PRELUDE, NAVGUARD_JS, RESEARCH_JS,
+    BRIDGE_JS, CARET_JS, FEATURES_JS, FIND_JS, HINT_JS, NAVGUARD_JS, RESEARCH_JS, SCROLL_JS,
 };
 // Only Servo still runs the page-side cosmetic blocker (WebView2 has uBO Lite).
 #[cfg(windows)]

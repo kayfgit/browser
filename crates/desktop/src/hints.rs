@@ -132,7 +132,7 @@ impl App {
         }
         if let Some(wv) = self.tabs[idx].webview() {
             if act == HintAct::Scroll {
-                let _ = wv.evaluate_script(include_str!("../scripts/scroll.js"));
+                let _ = wv.evaluate_script(crate::SCROLL_JS);
             }
             let _ = wv.evaluate_script(&format!("window.__hintMode={:?};", act.js_name()));
             let _ = wv.evaluate_script(HINT_JS);

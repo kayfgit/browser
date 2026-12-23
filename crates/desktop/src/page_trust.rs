@@ -1,9 +1,10 @@
 //! What a web page may ask of the shell.
 //!
-//! The page scripts talk to the shell over a channel the page itself can also use
-//! (`window.ipc` lives in the page's own JavaScript world), so a message proves nothing
-//! about who sent it: a page can claim that a key was pressed, a menu item clicked or
-//! text copied. Every such claim is therefore checked against something the page can't
+//! In Servo and Trident the page scripts talk to the shell over a channel the page itself
+//! can also use, so a message proves nothing about who sent it: a page can claim that a
+//! key was pressed, a menu item clicked or text copied. (In WebView2 the scripts and their
+//! channel are out of the page's reach, see `engines::webview2::world`; the checks are the
+//! same.) Every such claim is therefore checked against something the page can't
 //! influence before the shell acts on it:
 //!
 //! * **A key handed back** (`shell-key:`) must match a key Windows reported as pressed
