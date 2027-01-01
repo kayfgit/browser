@@ -19,7 +19,7 @@ and `:help <topic>` jumps to one (`:help theme`, `:help selection`, `:help bangs
 - [The `:ai` assistant](#the-ai-assistant)
 - [Updates](#updates)
 - [What's new](#whats-new)
-- [Engines: WebView2, Servo, Trident and Gecko](#engines-webview2-servo-trident-and-gecko)
+- [Engines: WebView2, Servo, Gecko, WebKit and Trident](#engines-webview2-servo-gecko-webkit-and-trident)
 
 ## The window
 
@@ -569,10 +569,11 @@ in for an attack.
 | Setting | Default | What it does |
 |---|---|---|
 | `engines.trident` | off | Trident (Internet Explorer 11's engine, for testing old sites) can open pages: :engine trident; also :engine install trident / remove trident. |
-| `engines.picker_on_launch` | on | The engine picker (choose Servo / Gecko / Trident) opens once on the first launch that has it; :engine pick opens it any time. |
+| `engines.picker_on_launch` | on | The engine picker (choose Servo / Gecko / WebKit / Trident) opens once on the first launch that has it; :engine pick opens it any time. |
 | `engines.servo_follows_updates` | on | After the browser updates, an installed Servo is downloaded again for the new version (Servo only works with its own version; off: it stops working until :engine install servo). |
 | `engines.gecko_follows_updates` | on | When the browser updates to a newer Firefox engine, an installed Gecko is downloaded again (off: it stays on the old one, without Firefox's security fixes). |
-| `engines.memory_percent` | 50 percent (0–1000) | How much of the computer's memory Servo, Gecko or a Trident page may each take; one that wants more is stopped, so a runaway page can't freeze Windows; 0: no limit (applies when the engine next starts). |
+| `engines.webkit_follows_updates` | on | When the browser updates to a newer WebKit, an installed one is downloaded again (off: it stays on the old one, without WebKit's security fixes). |
+| `engines.memory_percent` | 50 percent (0–1000) | How much of the computer's memory Servo, Gecko, WebKit or a Trident page may each take; one that wants more is stopped, so a runaway page can't freeze Windows; 0: no limit (applies when the engine next starts). |
 
 **Network** (`[network]`)
 
@@ -625,7 +626,8 @@ while you copy.
 
 Copies of `browser.exe` that run another engine's pages are labelled with it:
 `(servo)` for the Servo helper and its content processes, and `(trident)` for
-Trident's sandboxed helpers. `(gecko)` marks the Gecko helper and its engine's `firefox.exe`. These
+Trident's sandboxed helpers. `(gecko)` marks the Gecko helper and its engine's `firefox.exe`, and
+`(webkit)` the WebKit helper and its engine's processes. These
 engines run outside the browser process, so a crash in one takes down only its own pages.
 
 Task Manager files WebView2's processes under a separate "WebView2 Manager" group, so
@@ -711,37 +713,39 @@ only works for a copy installed with the installer; a copy built from source upd
 first; `f` follows a commit link. The first launch after an update says so in the
 status bar.
 
-## Engines: WebView2, Servo, Trident and Gecko
+## Engines: WebView2, Servo, Gecko, WebKit and Trident
 
-Web pages render in one of four engines. **WebView2** (Microsoft Edge's Chromium,
+Web pages render in one of five engines. **WebView2** (Microsoft Edge's Chromium,
 built into Windows) is the default and the only one that comes with the browser.
-The other three are optional:
+The other four are optional:
 - **[Servo](https://servo.org/)**, an independent engine written in Rust, is a separate
   download of about 50 MB.
 - **Trident**, Internet Explorer 11's engine for testing old sites, is built into
   Windows, so there's nothing to download. It's off until you switch it on.
 - **Gecko**, Firefox's engine, is a separate download of about 95 MB from Mozilla (about
   360 MB once unpacked). You don't need Firefox.
+- **WebKit**, Safari's engine, is a separate download of about 65 MB (about 180 MB once
+  unpacked). You don't need a Mac.
 
 - The first time you start a browser that has it, a short page asks which of
-  Servo, Gecko and Trident you want, all unticked: Enter ticks or unticks a row, and Enter on *Apply*
+  Servo, Gecko, WebKit and Trident you want, all unticked: Enter ticks or unticks a row, and Enter on *Apply*
   installs the ticked ones (and removes unticked ones you had). `:engine pick` opens it
   again any time; the `engines.picker_on_launch` setting turns off the first-launch one.
 - `:engine install servo` downloads Servo for your version of the browser, checks it,
   and unpacks it into `%LOCALAPPDATA%\browser\data\engines`. `:engine remove servo`
   deletes it (close or switch its tabs first). `:engine install gecko` and
-  `:engine remove gecko` do the same for Gecko.
+  `:engine remove gecko` do the same for Gecko, and with `webkit` for WebKit.
 - `:engine install trident` switches Trident on, and `:engine remove trident` off
   (the `engines.trident` setting).
 - `:engines` lists the engines and whether each is installed.
-- `:engine servo` (or `:engine trident`, `:engine gecko`) reopens the current page in that engine;
+- `:engine servo` (or `gecko`, `webkit`, `trident`) reopens the current page in that engine;
   `:engine webview2` goes back.
 - `:engine default servo` makes new web tabs open in Servo.
 
 When the browser updates, it fetches the matching Servo by itself and keeps using the
 old one until that's done: the browser and Servo always need to be the same version. An
-installed Gecko is kept up to date the same way, for Firefox's security fixes
-(`engines.gecko_follows_updates`).
+installed Gecko or WebKit is kept up to date the same way, for its security fixes
+(`engines.gecko_follows_updates`, `engines.webkit_follows_updates`).
 
 The engines can sit side by side in a split. Modes, every hint type (`f`, `F`,
 `yf`, `s`), zoom and history work the same in either.
@@ -795,4 +799,26 @@ downloads it, then `:engine gecko` opens the current page in it.
   A sign-in window that has to stay tied to its page opens as a separate tab, so some
   "sign in with…" buttons don't finish.
 - **Cookies** stay after `:engine remove gecko`, in `%LOCALAPPDATA%\browser\data\gecko`;
+  delete that folder to be rid of them.
+
+**WebKit** is for checking how a page looks and works in Safari, without a Mac.
+`:engine install webkit` downloads it, then `:engine webkit` opens the current page in it.
+- **No sandbox:** the other engines wall their pages off from your PC, and this build of
+  WebKit can't. Use it for your own sites and ones you trust, not for everyday browsing.
+- **It's WebKit, not Safari:** the download is the Windows build that Microsoft's
+  [Playwright](https://playwright.dev/) publishes for testing websites. Apple's fonts, some
+  video formats and an iPhone's touch behaviour aren't in it.
+- **Memory:** all WebKit tabs share one engine, which closes after the last of them. Each
+  site has a process of its own in it. Expect most of a gigabyte for even one page, and more
+  with every other site.
+- **Crashes:** a crashed page takes down only its tab. If the engine stops, all WebKit tabs
+  show what happened, and `:reload` starts it again.
+- **Protection:** the browser's keys and scripts are out of a page's reach, as in WebView2.
+  Servers with a bad certificate are always refused.
+- **What doesn't work:** videos that are sent in pieces (YouTube's, for one), fullscreen,
+  downloads and ad blocking, and there are no private or no-JavaScript tabs. Sites that ask
+  for your location, camera, microphone or notifications are told no. A sign-in window that
+  has to stay tied to its page opens as a separate tab, so some "sign in with…" buttons
+  don't finish.
+- **Cookies** stay after `:engine remove webkit`, in `%LOCALAPPDATA%\browser\data\webkit`;
   delete that folder to be rid of them.

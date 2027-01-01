@@ -1,17 +1,18 @@
 # The engine helper protocol
 
 **TL;DR**
-- Some of the browser's engines run as separate programs, called *helpers*. Servo, Trident and Gecko (Firefox) run this way; WebKit is planned.
+- Some of the browser's engines run as separate programs, called *helpers*. Servo, Gecko (Firefox), WebKit (Safari) and Trident (Internet Explorer) run this way.
 - The browser and a helper talk in plain text: one small JSON message per line, over the helper's standard input and output.
 - Any language can implement a helper. This page is everything one needs to know.
 - On Windows (and X11), a page reaches the browser as a window the browser places in its pane. Wayland doesn't allow that between programs, so the format leaves room for other ways.
 
 The browser's side lives in `crates/desktop/src/engines/remote/` (`protocol.rs` holds
-the message types, `client.rs` the rest). Three complete helpers: Trident's
+the message types, `client.rs` the rest). Four complete helpers: Trident's
 (`engines/trident/host.rs`, one sandboxed process per page), Servo's
-(`engines/servo/host.rs`, one process for all pages) and Gecko's
-(`engines/gecko/host.rs`, which runs our own app on Firefox's engine). `engines/servo_smoke.rs` and
-`engines/gecko_smoke.rs` drive a helper over the protocol from a test.
+(`engines/servo/host.rs`, one process for all pages), Gecko's
+(`engines/gecko/host.rs`, which runs our own app on Firefox's engine) and WebKit's
+(`engines/webkit/host.rs`, which loads the engine as a library). `engines/servo_smoke.rs`,
+`gecko_smoke.rs` and `webkit_smoke.rs` drive a helper over the protocol from a test.
 
 ## The basics
 
@@ -96,7 +97,7 @@ The page scripts need one thing from the helper: a `window.__post(string)` funct
 every top-level document that ends up as a `message` event. How it gets there is the
 helper's business. Trident wires it to `window.external`. Servo, which has no script
 callback, has the browser's bridge poll a queue. Gecko has a
-privileged script in every page.
+privileged script in every page, and WebKit a library of ours in its page processes.
 
 ## Surfaces
 
