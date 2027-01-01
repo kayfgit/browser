@@ -29,7 +29,10 @@ use windows::Win32::{
     },
 };
 
-use super::protocol::{self, Command, Envelope, Surface};
+use super::{
+    memory::{self, Ceiling},
+    protocol::{self, Command, Envelope, Surface},
+};
 use crate::engines::{events::decode_page_message, PageEventProxy};
 use crate::{App, UserEvent};
 
@@ -64,6 +67,8 @@ pub(crate) struct Helper {
     spec: &'static EngineSpec,
     stdin: Mutex<File>,
     process: HANDLE,
+    /// How much memory it may take, unless that's switched off.
+    ceiling: Option<Ceiling>,
     views: RefCell<HashMap<u64, Weak<State>>>,
     next_view: Cell<u64>,
     /// The processes it said it started for pages (`processes`).
@@ -77,6 +82,17 @@ thread_local! {
 }
 
 impl Helper {
+    /// `reason`, and that the helper ran out of the memory it may use if it did.
+    fn why(&self, reason: &str) -> String {
+        match &self.ceiling {
+            Some(ceiling) if ceiling.hit() => format!(
+                "{reason}: it hit its {} memory limit (:set engines.memory_percent)",
+                ceiling.size()
+            ),
+            _ => reason.into(),
+        }
+    }
+
     fn send(&self, msg: &Envelope<Command>) -> EngineResult {
         let mut stdin = self
             .stdin
@@ -113,11 +129,18 @@ pub(crate) fn start(
 ) -> Rc<Helper> {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let percent = crate::config::live().number("engines.memory_percent");
+    let ceiling = memory::share(percent).and_then(|bytes| {
+        Ceiling::over(process.process, bytes)
+            .inspect_err(|e| crate::journal::log(spec.id, format!("no memory ceiling: {e}")))
+            .ok()
+    });
     let helper = Rc::new(Helper {
         id,
         spec,
         stdin: Mutex::new(process.stdin),
         process: process.process,
+        ceiling,
         views: RefCell::new(HashMap::new()),
         next_view: Cell::new(1),
         children: RefCell::new(Vec::new()),
@@ -420,11 +443,12 @@ pub(crate) fn on_event(app: &mut App, event: Event) {
             .values()
             .filter_map(Weak::upgrade)
             .collect();
+        let reason = helper.why(helper.spec.stopped);
         for state in pages {
             state.page.end_load();
             let _ = state
                 .scoped
-                .send_event(UserEvent::EngineCrashed(helper.spec.stopped.into()));
+                .send_event(UserEvent::EngineCrashed(reason.clone()));
         }
         return;
     };
@@ -493,7 +517,7 @@ pub(crate) fn on_event(app: &mut App, event: Event) {
         E::Fullscreen { on } => send(UserEvent::PageFullscreen(on)),
         E::Crashed { reason } => {
             state.page.end_load();
-            send(UserEvent::EngineCrashed(reason));
+            send(UserEvent::EngineCrashed(state.helper.why(&reason)));
         }
     }
 }

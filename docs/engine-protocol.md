@@ -52,6 +52,10 @@ browser → helper   {"view":1,"cmd":"close"}
 5. If the helper's stdout ends while it still has pages, the browser treats it as a
    crash. Each of its pages gets the crash page, and `:reload` opens it in a new helper.
 
+The browser puts each helper, with every process it starts, under a memory ceiling: a job
+object that refuses memory past `engines.memory_percent` of the computer's (50% unless
+changed). A helper should let a page's process die of that and report `crashed` for its pages.
+
 ## Commands (browser → helper)
 
 | `cmd` | Fields | Meaning |
