@@ -485,7 +485,7 @@ pub(crate) fn on_event(app: &mut App, event: Event) {
                     n.push(helper.spec.id);
                     seen
                 }) {
-                    app.set_status(notice);
+                    app.set_warning(notice);
                 }
             }
         }
