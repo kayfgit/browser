@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.20.2](https://github.com/kayfgit/browser/compare/v0.20.1...v0.20.2) (2027-01-01)
+
+**TL;DR**
+- Security update, worth installing: 28 known security problems in the libraries the browser is built from are fixed, including in the parts that handle secure connections and web addresses.
+- In normal tabs, web pages can no longer see or interfere with the browser's own helper scripts. The optional Servo and Internet Explorer engines keep the checks added in 0.20.1.
+- A crash or power cut while the browser is saving no longer damages your session, settings or saved pages.
+- The ad blocker's filter lists are up to date.
+
+
+### Bug Fixes
+
+* a crash or power cut while saving no longer damages the file ([#134](https://github.com/kayfgit/browser/issues/134)) ([febd800](https://github.com/kayfgit/browser/commit/febd800ed69360e842e31393a89694527a560d1a))
+* keep the browser's page scripts out of the page's reach ([#132](https://github.com/kayfgit/browser/issues/132)) ([7592708](https://github.com/kayfgit/browser/commit/75927082b4c6bae62d7162862f928ed98599aacc))
+* update libraries with known security problems, and check them in CI ([#135](https://github.com/kayfgit/browser/issues/135)) ([a6be36b](https://github.com/kayfgit/browser/commit/a6be36bd8a9a3a32f280cc4d111eae5452c8630e))
+* update uBlock Origin Lite to 2026.1228.1533 ([#136](https://github.com/kayfgit/browser/issues/136)) ([ca61a51](https://github.com/kayfgit/browser/commit/ca61a512bc61e78b5ce815566c4fd50913c24f2f))
+
 ## [0.20.1](https://github.com/kayfgit/browser/compare/v0.20.0...v0.20.1) (2026-12-23)
 
 **TL;DR**

@@ -858,187 +858,6 @@ pub(crate) fn unknown_key(key: &str) -> String {
     }
 }
 
-#[cfg(test)]
-mod settings_tests {
-    use super::*;
-
-    #[test]
-    fn every_setting_is_stored_and_defaults_apply() {
-        let mut c = Config::default();
-        for s in SETTINGS {
-            assert!(c.slot(s.key).is_some(), "{} has no field", s.key);
-            assert_eq!(c.setting(s.key), s.default, "{} default", s.key);
-            c.set_setting(s.key, Some(!s.default)).unwrap();
-            assert_eq!(c.setting(s.key), !s.default, "{} set", s.key);
-            c.set_setting(s.key, None).unwrap();
-            assert_eq!(c.setting(s.key), s.default, "{} reset", s.key);
-        }
-        assert!(c.set_setting("tabs.nope", Some(true)).is_err());
-    }
-
-    #[test]
-    fn settings_round_trip_through_config_toml() {
-        let mut c = Config::default();
-        c.set_setting("tabs.speaker", Some(false)).unwrap();
-        let text = toml::to_string(&c).unwrap();
-        assert!(
-            text.contains("[tabs]") && text.contains("speaker = false"),
-            "{text}"
-        );
-        let back: Config = toml::from_str(&text).unwrap();
-        assert!(!back.setting("tabs.speaker"));
-        assert!(back.setting("tabs.lazy_load"));
-        // An older config.toml with no [tabs] table keeps every feature on.
-        let old: Config = toml::from_str("").unwrap();
-        assert!(SETTINGS.iter().all(|s| old.setting(s.key) == s.default));
-    }
-
-    #[test]
-    fn empty_tables_stay_out_of_config_toml() {
-        let mut c = Config::default();
-        let empty = toml::to_string(&c).unwrap();
-        for table in ["[ui]", "[tabs]", "[term]", "[modes]", "[keys]", "[undo]"] {
-            assert!(!empty.contains(table), "{empty}");
-        }
-        c.set_number("term.scrollback", Some(9000)).unwrap();
-        let text = toml::to_string(&c).unwrap();
-        assert!(
-            text.contains("[term]") && text.contains("scrollback = 9000"),
-            "{text}"
-        );
-        assert!(!text.contains("[ui]") && !text.contains("[tabs]"), "{text}");
-    }
-
-    #[test]
-    fn switches_parse_like_people_type_them() {
-        assert_eq!(parse_switch("ON"), Ok(Some(true)));
-        assert_eq!(parse_switch("off"), Ok(Some(false)));
-        assert_eq!(parse_switch(" default "), Ok(None));
-        assert!(parse_switch("maybe").is_err());
-    }
-
-    #[test]
-    fn every_number_is_stored_ranged_and_defaults_apply() {
-        let mut c = Config::default();
-        for n in NUMBERS {
-            assert!(c.num_slot(n.key).is_some(), "{} has no field", n.key);
-            assert!(n.min <= n.default && n.default <= n.max, "{} range", n.key);
-            assert_eq!(c.number(n.key), n.default, "{} default", n.key);
-            c.set_number(n.key, Some(n.max)).unwrap();
-            assert_eq!(c.number(n.key), n.max, "{} set", n.key);
-            assert!(!c.is_default(n.key));
-            if n.max < u32::MAX {
-                assert!(c.set_number(n.key, Some(n.max + 1)).is_err(), "{}", n.key);
-            }
-            c.set_number(n.key, None).unwrap();
-            assert_eq!(c.number(n.key), n.default, "{} reset", n.key);
-            assert!(c.is_default(n.key));
-        }
-        assert!(c.set_number("tabs.nope", Some(1)).is_err());
-        // A hand-edited out-of-range value is kept in range when read.
-        c.tabs.sleep_after = Some(0);
-        assert_eq!(c.number("tabs.sleep_after"), 1);
-    }
-
-    #[test]
-    fn numbers_parse_like_people_type_them() {
-        let spec = number_spec("tabs.unload_after").unwrap();
-        assert_eq!(parse_number(spec, "240"), Ok(Some(240)));
-        assert_eq!(parse_number(spec, "1_000"), Ok(Some(1000)));
-        assert_eq!(parse_number(spec, "1,000"), Ok(Some(1000)));
-        assert_eq!(parse_number(spec, "default"), Ok(None));
-        assert!(parse_number(spec, "0").is_err());
-        assert!(parse_number(spec, "lots").is_err());
-    }
-
-    #[test]
-    fn keys_are_unique_and_lowercase_table_dot_field() {
-        let mut seen = std::collections::HashSet::new();
-        for k in SETTING_KEYS {
-            assert!(seen.insert(*k), "{k} twice");
-            let (table, field) = k.split_once('.').expect(k);
-            assert!(!table.is_empty() && !field.is_empty(), "{k}");
-            assert!(
-                k.chars()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._".contains(c)),
-                "{k}"
-            );
-        }
-        assert_eq!(SETTING_KEYS.len(), SETTINGS.len() + NUMBERS.len());
-    }
-
-    /// The user guide's settings tables list every setting, and nothing else.
-    #[test]
-    fn the_user_guide_lists_every_setting() {
-        let guide = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/user-guide.md"),
-        )
-        .unwrap();
-        for k in SETTING_KEYS {
-            assert!(
-                guide.contains(&format!("| `{k}` |")),
-                "docs/user-guide.md has no row for {k}"
-            );
-        }
-        let rows = guide
-            .lines()
-            .filter(|l| l.starts_with("| `") && l.contains('.'))
-            .filter(|l| {
-                let key = l[3..].split('`').next().unwrap_or("");
-                key.contains('.') && !key.contains(' ')
-            })
-            .count();
-        assert_eq!(
-            rows,
-            SETTING_KEYS.len(),
-            "a row for a setting that doesn't exist"
-        );
-    }
-
-    /// Every `setting("…")` / `number("…")` the code asks for is a known key, so a
-    /// typo can't quietly read a default forever.
-    #[test]
-    fn the_code_only_asks_for_known_keys() {
-        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-            for e in std::fs::read_dir(dir).unwrap().flatten() {
-                let p = e.path();
-                if p.is_dir() {
-                    walk(&p, out);
-                } else if p.extension().is_some_and(|x| x == "rs") {
-                    out.push(p);
-                }
-            }
-        }
-        let mut files = Vec::new();
-        walk(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-            &mut files,
-        );
-        let mut asked = 0;
-        for f in files {
-            let text = std::fs::read_to_string(&f).unwrap();
-            for (call, known) in [
-                (
-                    ".setting(\"",
-                    &SETTINGS.iter().map(|s| s.key).collect::<Vec<_>>(),
-                ),
-                (
-                    ".number(\"",
-                    &NUMBERS.iter().map(|n| n.key).collect::<Vec<_>>(),
-                ),
-            ] {
-                for (i, _) in text.match_indices(call) {
-                    let rest = &text[i + call.len()..];
-                    let key = &rest[..rest.find('"').unwrap()];
-                    asked += 1;
-                    assert!(known.contains(&key), "{}: unknown key {key:?}", f.display());
-                }
-            }
-        }
-        assert!(asked > 20, "found only {asked} lookups");
-    }
-}
-
 impl Config {
     /// The read view's column width in characters (`read.width`, at least 20), or
     /// `None` for the whole pane.
@@ -1319,5 +1138,186 @@ fn for_disk(cfg: &Config) -> std::borrow::Cow<'_, Config> {
             std::borrow::Cow::Owned(c)
         }
         None => std::borrow::Cow::Borrowed(cfg),
+    }
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::*;
+
+    #[test]
+    fn every_setting_is_stored_and_defaults_apply() {
+        let mut c = Config::default();
+        for s in SETTINGS {
+            assert!(c.slot(s.key).is_some(), "{} has no field", s.key);
+            assert_eq!(c.setting(s.key), s.default, "{} default", s.key);
+            c.set_setting(s.key, Some(!s.default)).unwrap();
+            assert_eq!(c.setting(s.key), !s.default, "{} set", s.key);
+            c.set_setting(s.key, None).unwrap();
+            assert_eq!(c.setting(s.key), s.default, "{} reset", s.key);
+        }
+        assert!(c.set_setting("tabs.nope", Some(true)).is_err());
+    }
+
+    #[test]
+    fn settings_round_trip_through_config_toml() {
+        let mut c = Config::default();
+        c.set_setting("tabs.speaker", Some(false)).unwrap();
+        let text = toml::to_string(&c).unwrap();
+        assert!(
+            text.contains("[tabs]") && text.contains("speaker = false"),
+            "{text}"
+        );
+        let back: Config = toml::from_str(&text).unwrap();
+        assert!(!back.setting("tabs.speaker"));
+        assert!(back.setting("tabs.lazy_load"));
+        // An older config.toml with no [tabs] table keeps every feature on.
+        let old: Config = toml::from_str("").unwrap();
+        assert!(SETTINGS.iter().all(|s| old.setting(s.key) == s.default));
+    }
+
+    #[test]
+    fn empty_tables_stay_out_of_config_toml() {
+        let mut c = Config::default();
+        let empty = toml::to_string(&c).unwrap();
+        for table in ["[ui]", "[tabs]", "[term]", "[modes]", "[keys]", "[undo]"] {
+            assert!(!empty.contains(table), "{empty}");
+        }
+        c.set_number("term.scrollback", Some(9000)).unwrap();
+        let text = toml::to_string(&c).unwrap();
+        assert!(
+            text.contains("[term]") && text.contains("scrollback = 9000"),
+            "{text}"
+        );
+        assert!(!text.contains("[ui]") && !text.contains("[tabs]"), "{text}");
+    }
+
+    #[test]
+    fn switches_parse_like_people_type_them() {
+        assert_eq!(parse_switch("ON"), Ok(Some(true)));
+        assert_eq!(parse_switch("off"), Ok(Some(false)));
+        assert_eq!(parse_switch(" default "), Ok(None));
+        assert!(parse_switch("maybe").is_err());
+    }
+
+    #[test]
+    fn every_number_is_stored_ranged_and_defaults_apply() {
+        let mut c = Config::default();
+        for n in NUMBERS {
+            assert!(c.num_slot(n.key).is_some(), "{} has no field", n.key);
+            assert!(n.min <= n.default && n.default <= n.max, "{} range", n.key);
+            assert_eq!(c.number(n.key), n.default, "{} default", n.key);
+            c.set_number(n.key, Some(n.max)).unwrap();
+            assert_eq!(c.number(n.key), n.max, "{} set", n.key);
+            assert!(!c.is_default(n.key));
+            if n.max < u32::MAX {
+                assert!(c.set_number(n.key, Some(n.max + 1)).is_err(), "{}", n.key);
+            }
+            c.set_number(n.key, None).unwrap();
+            assert_eq!(c.number(n.key), n.default, "{} reset", n.key);
+            assert!(c.is_default(n.key));
+        }
+        assert!(c.set_number("tabs.nope", Some(1)).is_err());
+        // A hand-edited out-of-range value is kept in range when read.
+        c.tabs.sleep_after = Some(0);
+        assert_eq!(c.number("tabs.sleep_after"), 1);
+    }
+
+    #[test]
+    fn numbers_parse_like_people_type_them() {
+        let spec = number_spec("tabs.unload_after").unwrap();
+        assert_eq!(parse_number(spec, "240"), Ok(Some(240)));
+        assert_eq!(parse_number(spec, "1_000"), Ok(Some(1000)));
+        assert_eq!(parse_number(spec, "1,000"), Ok(Some(1000)));
+        assert_eq!(parse_number(spec, "default"), Ok(None));
+        assert!(parse_number(spec, "0").is_err());
+        assert!(parse_number(spec, "lots").is_err());
+    }
+
+    #[test]
+    fn keys_are_unique_and_lowercase_table_dot_field() {
+        let mut seen = std::collections::HashSet::new();
+        for k in SETTING_KEYS {
+            assert!(seen.insert(*k), "{k} twice");
+            let (table, field) = k.split_once('.').expect(k);
+            assert!(!table.is_empty() && !field.is_empty(), "{k}");
+            assert!(
+                k.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._".contains(c)),
+                "{k}"
+            );
+        }
+        assert_eq!(SETTING_KEYS.len(), SETTINGS.len() + NUMBERS.len());
+    }
+
+    /// The user guide's settings tables list every setting, and nothing else.
+    #[test]
+    fn the_user_guide_lists_every_setting() {
+        let guide = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/user-guide.md"),
+        )
+        .unwrap();
+        for k in SETTING_KEYS {
+            assert!(
+                guide.contains(&format!("| `{k}` |")),
+                "docs/user-guide.md has no row for {k}"
+            );
+        }
+        let rows = guide
+            .lines()
+            .filter(|l| l.starts_with("| `") && l.contains('.'))
+            .filter(|l| {
+                let key = l[3..].split('`').next().unwrap_or("");
+                key.contains('.') && !key.contains(' ')
+            })
+            .count();
+        assert_eq!(
+            rows,
+            SETTING_KEYS.len(),
+            "a row for a setting that doesn't exist"
+        );
+    }
+
+    /// Every `setting("…")` / `number("…")` the code asks for is a known key, so a
+    /// typo can't quietly read a default forever.
+    #[test]
+    fn the_code_only_asks_for_known_keys() {
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(p);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut files,
+        );
+        let mut asked = 0;
+        for f in files {
+            let text = std::fs::read_to_string(&f).unwrap();
+            for (call, known) in [
+                (
+                    ".setting(\"",
+                    &SETTINGS.iter().map(|s| s.key).collect::<Vec<_>>(),
+                ),
+                (
+                    ".number(\"",
+                    &NUMBERS.iter().map(|n| n.key).collect::<Vec<_>>(),
+                ),
+            ] {
+                for (i, _) in text.match_indices(call) {
+                    let rest = &text[i + call.len()..];
+                    let key = &rest[..rest.find('"').unwrap()];
+                    asked += 1;
+                    assert!(known.contains(&key), "{}: unknown key {key:?}", f.display());
+                }
+            }
+        }
+        assert!(asked > 20, "found only {asked} lookups");
     }
 }
