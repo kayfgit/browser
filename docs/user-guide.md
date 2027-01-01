@@ -569,8 +569,9 @@ in for an attack.
 | Setting | Default | What it does |
 |---|---|---|
 | `engines.trident` | off | Trident (Internet Explorer 11's engine, for testing old sites) can open pages: :engine trident; also :engine install trident / remove trident. |
-| `engines.picker_on_launch` | on | The engine picker (choose Servo / Trident) opens once on the first launch that has it; :engine pick opens it any time. |
+| `engines.picker_on_launch` | on | The engine picker (choose Servo / Gecko / Trident) opens once on the first launch that has it; :engine pick opens it any time. |
 | `engines.servo_follows_updates` | on | After the browser updates, an installed Servo is downloaded again for the new version (Servo only works with its own version; off: it stops working until :engine install servo). |
+| `engines.gecko_follows_updates` | on | When the browser updates to a newer Firefox engine, an installed Gecko is downloaded again (off: it stays on the old one, without Firefox's security fixes). |
 
 **Network** (`[network]`)
 
@@ -623,7 +624,7 @@ while you copy.
 
 Copies of `browser.exe` that run another engine's pages are labelled with it:
 `(servo)` for the Servo helper and its content processes, and `(trident)` for
-Trident's sandboxed helpers. `(gecko)` marks the Gecko helper and its Firefox. These
+Trident's sandboxed helpers. `(gecko)` marks the Gecko helper and its engine's `firefox.exe`. These
 engines run outside the browser process, so a crash in one takes down only its own pages.
 
 Task Manager files WebView2's processes under a separate "WebView2 Manager" group, so
@@ -718,16 +719,17 @@ The other three are optional:
   download of about 50 MB.
 - **Trident**, Internet Explorer 11's engine for testing old sites, is built into
   Windows, so there's nothing to download. It's off until you switch it on.
-- **Gecko**, Firefox's engine, uses the Firefox you have installed. Without one, install
-  it from [firefox.com](https://www.firefox.com/).
+- **Gecko**, Firefox's engine, is a separate download of about 95 MB from Mozilla (about
+  300 MB once unpacked). You don't need Firefox.
 
 - The first time you start a browser that has it, a short page asks which of
-  Servo and Trident you want, all unticked: Enter ticks or unticks a row, and Enter on *Apply*
+  Servo, Gecko and Trident you want, all unticked: Enter ticks or unticks a row, and Enter on *Apply*
   installs the ticked ones (and removes unticked ones you had). `:engine pick` opens it
   again any time; the `engines.picker_on_launch` setting turns off the first-launch one.
 - `:engine install servo` downloads Servo for your version of the browser, checks it,
   and unpacks it into `%LOCALAPPDATA%\browser\data\engines`. `:engine remove servo`
-  deletes it (close or switch its tabs first).
+  deletes it (close or switch its tabs first). `:engine install gecko` and
+  `:engine remove gecko` do the same for Gecko.
 - `:engine install trident` switches Trident on, and `:engine remove trident` off
   (the `engines.trident` setting).
 - `:engines` lists the engines and whether each is installed.
@@ -736,7 +738,9 @@ The other three are optional:
 - `:engine default servo` makes new web tabs open in Servo.
 
 When the browser updates, it fetches the matching Servo by itself and keeps using the
-old one until that's done: the browser and Servo always need to be the same version.
+old one until that's done: the browser and Servo always need to be the same version. An
+installed Gecko is kept up to date the same way, for Firefox's security fixes
+(`engines.gecko_follows_updates`).
 
 The engines can sit side by side in a split. Modes, every hint type (`f`, `F`,
 `yf`, `s`), zoom and history work the same in either.
@@ -770,17 +774,24 @@ worked in Internet Explorer, not for everyday browsing. Its tabs are marked `[ie
   downloads. Pages render in IE11 mode unless they ask for an older one.
 - **Sign-ins:** Trident keeps its own cookies, apart from the other engines.
 
-**Gecko** is for checking how a page looks and works in Firefox. It needs nothing switched
-on: with Firefox installed, `:engine gecko` works.
-- **Your Firefox stays as it is:** the browser starts a second one with a profile of its
-  own, so your tabs, bookmarks, add-ons and sign-ins aren't touched or used. The first
-  page shows Firefox's own welcome notice once.
-- **Memory:** all Gecko tabs share that one Firefox, which takes a few hundred megabytes
-  and closes after the last of them.
-- **Crashes:** a crashed page takes down only its tab. If that Firefox stops, all Gecko
-  tabs show what happened, and `:reload` starts it again.
-- **Downloads** go straight to Firefox's downloads folder. The browser says so, but
-  doesn't list them.
+**Gecko** is for checking how a page looks and works in Firefox. `:engine install gecko`
+downloads it, then `:engine gecko` opens the current page in it.
+- **It's the real engine:** the download is Mozilla's official Firefox, kept in the
+  browser's own folder. Only its engine is used, so none of Firefox's windows or menus ever
+  show. `:res` and Task Manager list it as `firefox.exe`.
+- **Your own Firefox isn't touched,** if you have one: the two don't share tabs, bookmarks,
+  add-ons, cookies or sign-ins.
+- **Memory:** all Gecko tabs share one engine, which takes a few hundred megabytes and
+  closes after the last of them.
+- **Crashes:** a crashed page takes down only its tab. If the engine stops, all Gecko tabs
+  show what happened, and `:reload` starts it again.
+- **Downloads** go straight to your downloads folder. The browser says so, but doesn't list
+  them.
+- **Protection:** Firefox's own warnings about dangerous sites work, and the browser's keys
+  and scripts are out of a page's reach, as in WebView2.
 - **What doesn't work:** there's no ad blocking, and no private or no-JavaScript tabs.
-  Sites can tell that Firefox is controlled by a program, so some ask for a captcha or
-  refuse to sign you in.
+  Sites can't ask for your location, camera, microphone or notifications: they're told no.
+  A sign-in window that has to stay tied to its page opens as a separate tab, so some
+  "sign in with…" buttons don't finish.
+- **Cookies** stay after `:engine remove gecko`, in `%LOCALAPPDATA%\browser\data\gecko`;
+  delete that folder to be rid of them.

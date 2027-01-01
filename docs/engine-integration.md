@@ -476,51 +476,63 @@ Diagnostics: `BROWSER_TRIDENT_LOG=<file>` records every line the helpers send, a
 
 ## Gecko (Firefox)
 
-`engines/gecko/` shows pages in the Firefox the user has installed. Mozilla has no desktop
-embedding API, so a helper (`browser.exe --gecko-host`, `host.rs`) starts a Firefox of its
-own and drives it over [WebDriver BiDi](https://w3c.github.io/webdriver-bidi/)
-(`bidi.rs`), the protocol test tools use. It needs no patched build and no download.
+Mozilla has no desktop embedding API, but Firefox's engine can run another program than
+Firefox: `firefox.exe -app <application.ini>`. Ours (`engines/gecko/app/`) is a few scripts
+that show each page in a bare window. Nothing of Firefox's own interface is loaded.
 
-- **One Firefox for every page.** A Firefox costs hundreds of megabytes, so all Gecko
-  pages of a browser share one. Each page is a Firefox window of its own, which the
-  browser places in the pane with `SetParent`. `window.rs` keeps new ones off the screen
-  until then. If Firefox stops, every Gecko page gets the crash page, and `:reload` starts
-  a new one; a crashed content process takes down only its own page.
-- **Its own profile**, `%LOCALAPPDATA%\browser\data\gecko`, never the user's. `user.js` and
-  `userChrome.css` are written there at every start: they hide Firefox's own interface and
-  turn off its first-run pages. Two browsers can't share the profile, so the second one's
-  helper gives up with a message.
-- **Page scripts** are BiDi preload scripts, which run before the page's own and under any
-  Content-Security-Policy. `window.__post` is a BiDi channel. They share the page's
-  `window`, as in Servo and Trident.
-- **The chrome context.** BiDi has nothing for a window's handle, zoom, hiding a page,
-  history state or focus, so the helper runs a few fixed scripts in Firefox's own interface
-  (`HANDLE`, `WATCH`, `FOCUS`, …). Firefox allows that only when started with
-  `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`, which the helper sets for its own Firefox alone.
-- **Security.** Firefox keeps its own sandbox and Safe Browsing. BiDi listens on a random
-  port of 127.0.0.1, takes one session, and refuses connections from web pages. Another
-  program of the same user that got there first could control this Firefox, but such a
-  program can already read the profile.
-- **Lifetime.** The helper and its Firefox are in a job that ends them with the browser.
+- **Where Firefox comes from.** `:engine install gecko` downloads the official release named
+  in `release.rs` from Mozilla, checks its SHA-256 and unpacks it into
+  `%LOCALAPPDATA%\browser\data\engines\gecko\<version>`. The installer is never run: it's a
+  7z archive behind a small program. Firefox's updaters are left out. `update-firefox.ps1`
+  moves `release.rs` to a newer release, and the update-firefox workflow runs it weekly.
+  A Firefox the user has installed is never touched.
+- **The app** is written into a folder inside Firefox's own (`app.rs`), named after its
+  contents. Firefox's own default settings are read out of `browser/omni.ja` and put before
+  ours, because an app replaces them otherwise, the sandbox level among them.
+- **The helper** (`browser.exe --gecko-host`, `host.rs`) holds the profile, starts Firefox
+  and passes protocol lines on. The app speaks the protocol itself (`link.sys.mjs`,
+  `host.sys.mjs`, `view.sys.mjs`), over a connection to the helper on 127.0.0.1, since
+  Firefox on Windows has no standard input. It proves itself with a secret that it gets in
+  an environment variable and clears before any page's process starts.
+- **One Firefox for every page**, one window each. A new window goes into a hidden one
+  before it's ever shown (`windows.sys.mjs`), so nothing appears on the desktop or taskbar,
+  and from there into the pane. If Firefox stops, every Gecko page gets the crash page, and
+  `:reload` starts it again; a crashed content process takes down only its own pages.
+- **Its own profile**, `%LOCALAPPDATA%\browser\data\gecko`. Two browsers can't share it, so
+  the second one's helper gives up with a message.
+- **Page scripts** run in a private world (`frame.js`): a sandbox that shares the page's
+  document but not its `window`, like WebView2's
+  (`engines/webview2/world.rs`).
+  The page can't see them or send their messages, and its content policy doesn't apply.
+- **What Firefox's interface usually does** for a page is ours to do: alerts and sign-ins
+  (`dialogs.sys.mjs`), fullscreen and links opened with Ctrl, Shift or the middle button
+  (`PageChild`, `PageParent`), downloads, tooltips, the language list. Location, camera,
+  microphone and notifications are refused, as there's nothing to ask with yet.
+- **Security.** Firefox's sandbox, site isolation and Safe Browsing are on. Pages can't
+  open Firefox's own addresses (`about:config`, `chrome:`).
+- **Lifetime.** The helper and its Firefox are in a job that ends them with the browser
+  (`job.rs`).
 
 Gotchas:
 
-- Going back to a page Firefox kept in memory sends no BiDi load events, runs no preload
-  script and leaves the page's channel dead. `WATCH` listens to the window's progress
-  instead, as Firefox's toolbar does, and the helper links `window.__post` again on every
-  load.
-- Windows tells only top-level windows that they're active, so a Firefox window inside a
-  pane got keys but no caret, no drop-down lists and `document.hasFocus()` false.
+- `-app` must be the first argument.
+- An actor (`JSWindowActor`) without `safeForUntrustedWebProcess` never reaches an ordinary
+  page's process, and nothing says so. The processes can only read Firefox's own folder,
+  hence the app's place in it.
+- What's sent to a page's process before `frame.js` runs there is lost, and a page that
+  moves to another site changes process. `view.sys.mjs` keeps messages until the script
+  says it's there (`host:here`).
+- Windows tells only top-level windows that they're active, so a page in a pane got keys
+  but no caret, no drop-down lists and `document.hasFocus()` false.
   `focusmanager.testmode` makes Firefox take `window.focus()` as the answer.
-- Firefox preloads `about:newtab` in a hidden tab of every window, which looks like a page
-  opening a tab. The preference is off, and `about:` addresses are never handed over.
-- Its windows have a minimum width, which covered the next pane in a narrow split.
-  `userChrome.css` removes it.
+- Listening for `DOMWindowClose` on the window instead of on the `<browser>` keeps Firefox
+  from quitting.
+- Frames of other sites are in processes of their own. A made-up click reaches them only
+  when sent the way the mouse's are (`isAsyncEnabled`).
 
-Not yet handled: ad blocking, listing downloads (Firefox saves them itself), private and
-no-JavaScript tabs, and blank pop-ups a page fills in itself. Sites can see `navigator.webdriver`, so some show a
-captcha or refuse to sign in.
+Not yet handled: ad blocking, listing downloads, private and no-JavaScript tabs, and pop-ups
+that stay tied to the page that opened them (some "sign in with" windows).
 
-Diagnostics: `BROWSER_GECKO_LOG=<file>` records every line the helper sends,
-`BROWSER_GECKO_FIREFOX=<firefox.exe>` picks another Firefox, and
-`BROWSER_GECKO_DATA_DIR=<folder>` another profile.
+Diagnostics: `BROWSER_GECKO_LOG=<file>` records every line the helper sends (errors in the
+app are `{"log": …}` lines), `BROWSER_GECKO_FIREFOX=<firefox.exe>` picks another Firefox,
+whose folder must be writable, and `BROWSER_GECKO_DATA_DIR=<folder>` another profile.

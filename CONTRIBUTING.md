@@ -160,14 +160,19 @@ See [docs/engine-integration.md](docs/engine-integration.md) for the engine desi
 
 ## The Gecko engine
 
-Gecko needs Firefox installed, and nothing else to build. After changing `engines/gecko/`,
-run its integration check, which drives a real Firefox with a throwaway profile (its
-windows show for a few seconds), then click and type in two Gecko panes side by side:
+Gecko is our own small app (`engines/gecko/app/`, JavaScript) on the official Firefox, so
+there's no engine to build. Install it once with `:engine install gecko`. After changing
+`engines/gecko/`, run its integration check, which drives a real one with a throwaway
+profile and shows nothing on the screen, then click and type in two Gecko panes side by
+side:
 
 ```powershell
 cargo build -p browser
 cargo test -p browser gecko_helper -- --ignored
 ```
+
+CI runs the same check. `update-firefox.ps1` moves to a newer Firefox release; a workflow
+runs it every week and opens a pull request.
 
 ## Installing your own build
 

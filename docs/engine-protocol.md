@@ -10,7 +10,7 @@ The browser's side lives in `crates/desktop/src/engines/remote/` (`protocol.rs` 
 the message types, `client.rs` the rest). Three complete helpers: Trident's
 (`engines/trident/host.rs`, one sandboxed process per page), Servo's
 (`engines/servo/host.rs`, one process for all pages) and Gecko's
-(`engines/gecko/host.rs`, which drives a separate Firefox). `engines/servo_smoke.rs` and
+(`engines/gecko/host.rs`, which runs our own app on Firefox's engine). `engines/servo_smoke.rs` and
 `engines/gecko_smoke.rs` drive a helper over the protocol from a test.
 
 ## The basics
@@ -91,7 +91,8 @@ browser → helper   {"view":1,"cmd":"close"}
 The page scripts need one thing from the helper: a `window.__post(string)` function in
 every top-level document that ends up as a `message` event. How it gets there is the
 helper's business. Trident wires it to `window.external`. Servo, which has no script
-callback, has the browser's bridge poll a queue. Gecko uses a WebDriver BiDi channel.
+callback, has the browser's bridge poll a queue. Gecko has a
+privileged script in every page.
 
 ## Surfaces
 

@@ -49,7 +49,7 @@ features. Find them on [@kayfofalltrades](https://www.youtube.com/@kayfofalltrad
 browser already runs pages in four engines: WebView2 (Blink, what Chrome and Edge
 use), [Servo](https://servo.org/) (an optional download: `:engine install servo`),
 Trident (Internet Explorer 11's engine, sandboxed, for testing old intranet sites) and
-Gecko (the Firefox you have installed: `:engine gecko`). I'd love to add the other engines that actually render
+Gecko (Firefox's engine, an optional download: `:engine install gecko`). I'd love to add the other engines that actually render
 the web differently, so web developers can check their site against all of them from one
 window, without a Mac or a pile of browsers. My PC is too weak to build or test most of
 these myself, so this is where help would matter most.
