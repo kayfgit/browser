@@ -46,6 +46,44 @@ jobs:
       - name: page script tests
         run: node --test crates/desktop/tests/bridge-hints.cjs crates/desktop/tests/scroll-hints.cjs crates/desktop/tests/navguard.cjs crates/desktop/tests/servo-bridge-queue.cjs crates/desktop/tests/world.cjs crates/desktop/scripts/selection.test.mjs
 
+  # Gecko, against the very Firefox that `:engine install gecko` downloads.
+  gecko:
+    name: gecko (real Firefox)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: build
+        run: |
+          cargo build -p browser --locked
+          cargo test -p browser --locked --no-run
+
+      - name: download Firefox
+        shell: pwsh
+        run: |
+          $source = Get-Content crates/desktop/src/engines/gecko/release.rs -Raw
+          $null = $source -match 'const VERSION: &str = "([^"]+)"'
+          $v = $Matches[1]
+          $url = "https://archive.mozilla.org/pub/firefox/releases/$v/win64/en-US/Firefox%20Setup%20$v.exe"
+          Invoke-WebRequest $url -OutFile "$env:RUNNER_TEMP/firefox.exe"
+          "BROWSER_GECKO_INSTALLER=$env:RUNNER_TEMP/firefox.exe" >> $env:GITHUB_ENV
+
+      # Unpacks it where the next step finds it.
+      - name: installing
+        run: cargo test -p browser --locked gecko_installer -- --ignored --nocapture
+        env:
+          BROWSER_GECKO_UNPACK_TO: ${{ runner.temp }}/gecko
+
+      - name: pages
+        run: cargo test -p browser --locked gecko_helper -- --ignored --nocapture
+        env:
+          BROWSER_GECKO_FIREFOX: ${{ runner.temp }}/gecko/firefox.exe
+
   servo:
     name: clippy, docs (with Servo)
     runs-on: windows-latest

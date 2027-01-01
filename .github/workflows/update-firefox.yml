@@ -1,0 +1,77 @@
+# Keep the Firefox release that Gecko runs on current: Firefox fixes security holes every
+# few weeks.
+#
+# Weekly (or on demand), run update-firefox.ps1. If Mozilla has a newer release, commit it
+# on `firefox-update/<version>` and open a PR, closing any older one it replaces. CI then
+# runs the browser against that very Firefox (ci.yml, job `gecko`). The commit is a `fix:`,
+# so release-please puts it in the next release, and installed browsers fetch it after
+# they update.
+#
+# The PR is opened the way update-ubol.yml does it; its comment explains the tokens.
+name: update Firefox
+
+on:
+  schedule:
+    - cron: "0 7 * * 3" # Wednesdays, 07:00 UTC: Firefox releases come out on Tuesdays
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: update-firefox
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+
+      - name: Look up the latest Firefox
+        shell: pwsh
+        run: ./update-firefox.ps1
+
+      - name: Open a PR if it changed
+        run: |
+          file=crates/desktop/src/engines/gecko/release.rs
+          if git diff --quiet -- "$file"; then
+            echo "Gecko already runs on the latest Firefox."
+            exit 0
+          fi
+          version=$(sed -n 's/.*const VERSION: &str = "\(.*\)";/\1/p' "$file")
+          branch="firefox-update/$version"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "$branch already exists; nothing to do."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -q -m "fix: update Gecko to Firefox $version" \
+            -m "Brings Mozilla's latest security fixes (automated, update-firefox.yml)." -- "$file"
+          git push -q origin "$branch"
+
+          url=$(gh pr create --base main --head "$branch" \
+            --title "fix: update Gecko to Firefox $version" \
+            --body "Automated weekly bump of the Firefox release that Gecko runs on to [$version](https://www.mozilla.org/firefox/$version/releasenotes/). The checksum comes from Mozilla's \`SHA256SUMS\` for the release (\`update-firefox.ps1\`). The \`gecko\` check runs the browser against this Firefox; if it fails, something our app in \`engines/gecko/app\` uses has changed.")
+          echo "Opened $url"
+
+          # Older bump PRs are superseded by this one.
+          gh pr list --state open --json number,headRefName \
+            --jq ".[] | select(.headRefName | startswith(\"firefox-update/\")) | select(.headRefName != \"$branch\") | .number" |
+            while read -r old; do
+              gh pr close "$old" --delete-branch --comment "Superseded by $url."
+            done
+
+          # A personal access token already started CI by opening the PR.
+          if [ -z "$HAS_PAT" ]; then
+            gh workflow run ci.yml --ref "$branch"
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+          HAS_PAT: ${{ secrets.RELEASE_PLEASE_TOKEN != '' && 'yes' || '' }}
