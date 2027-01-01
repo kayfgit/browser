@@ -572,6 +572,7 @@ in for an attack.
 | `engines.picker_on_launch` | on | The engine picker (choose Servo / Gecko / Trident) opens once on the first launch that has it; :engine pick opens it any time. |
 | `engines.servo_follows_updates` | on | After the browser updates, an installed Servo is downloaded again for the new version (Servo only works with its own version; off: it stops working until :engine install servo). |
 | `engines.gecko_follows_updates` | on | When the browser updates to a newer Firefox engine, an installed Gecko is downloaded again (off: it stays on the old one, without Firefox's security fixes). |
+| `engines.memory_percent` | 50 percent (0–1000) | How much of the computer's memory Servo, Gecko or a Trident page may each take; one that wants more is stopped, so a runaway page can't freeze Windows; 0: no limit (applies when the engine next starts). |
 
 **Network** (`[network]`)
 

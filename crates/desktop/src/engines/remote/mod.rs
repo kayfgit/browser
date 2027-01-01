@@ -6,6 +6,7 @@
 //! Trident (one sandboxed helper per page) and Servo (one helper for all its pages) use
 //! it; future engines (WebKit, Gecko) are meant to join them (`docs/servo-out-of-process.md`).
 mod client;
+mod memory;
 pub(crate) mod protocol;
 
 pub(crate) use client::{

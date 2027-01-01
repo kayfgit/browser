@@ -413,6 +413,9 @@ pub(crate) struct EnginesConfig {
     pub(crate) servo_follows_updates: Option<bool>,
     /// The same for an installed Gecko, when the new version comes with a newer Firefox.
     pub(crate) gecko_follows_updates: Option<bool>,
+    /// How much of the computer's memory one engine helper may use.
+    #[serde(default)]
+    pub(crate) memory_percent: Option<u32>,
 }
 
 /// The `[tabs]` table. Unset fields take their [`SETTINGS`] default (all on).
@@ -702,6 +705,8 @@ settings! {
             "how long a command must run before it finishing off screen marks its tab (term.notify_done)";
         "term.blink_stop_after" (term.blink_stop_after) 5 [0, 3600] "seconds",
             "the terminal cursor stops blinking after this long without typing or output; 0: it never stops";
+        "engines.memory_percent" (engines.memory_percent) 50 [0, 1000] "percent",
+            "how much of the computer's memory Servo, Gecko or a Trident page may each take; one that wants more is stopped, so a runaway page can't freeze Windows; 0: no limit (applies when the engine next starts)";
         "network.connections" (network.connections) 6 [1, 32] "connections",
             "how many connections an update or engine download uses at once (network.parallel_downloads)";
         "updates.check_hours" (updates.check_hours) 6 [1, 720] "hours",
