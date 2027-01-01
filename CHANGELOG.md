@@ -2,6 +2,12 @@
 
 ## [0.21.0](https://github.com/kayfgit/browser/compare/v0.20.2...v0.21.0) (2027-01-01)
 
+**TL;DR**
+- Two new engines, both optional downloads: Gecko, Firefox's engine (`:engine install gecko`), and WebKit, Safari's engine (`:engine install webkit`). You need neither Firefox nor a Mac.
+- WebKit is for checking sites you trust, not for everyday browsing: this version of it can't wall pages off from your PC the way the other engines do.
+- Fixed: some pages made Servo take all of the PC's memory and freeze Windows. Those pages now load, and no optional engine can take more than half of the memory (`engines.memory_percent`).
+- Thanks to @TutsGita, whose work Gecko is built on.
+
 
 ### Features
 
