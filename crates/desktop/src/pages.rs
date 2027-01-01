@@ -411,7 +411,7 @@ impl App {
 
 /// The `:res` name for a process: its exe name, plus which engine it serves when
 /// one of an engine's own — `(trident)` for a Trident helper, `(servo)` for a Servo
-/// content process, `(gecko)` for the Gecko helper and its Firefox — and `(+servo)` on
+/// content process, `(gecko)` for the Gecko helper and its `firefox.exe` — and `(+servo)` on
 /// the browser process itself while Servo's core is loaded in it.
 fn engine_label(name: &str, pid: u32, own: u32, engines: &[(&str, Vec<u32>)]) -> String {
     if pid == own {

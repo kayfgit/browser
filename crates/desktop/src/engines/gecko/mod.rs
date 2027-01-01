@@ -1,26 +1,26 @@
 //! The Gecko provider: Firefox's engine, for checking how a page behaves there.
 //!
-//! Mozilla has no desktop embedding API, so this drives the Firefox installed on the PC.
-//! One helper process (`browser --gecko-host`, see [`host`]) starts it with a profile of
-//! its own and gives each page a Firefox window without toolbars, which the browser
-//! places in the pane like any engine helper's ([`crate::engines::remote`]).
-mod bidi;
+//! Mozilla has no embedding API for desktops, but Firefox's engine can run another program
+//! than Firefox: `firefox.exe -app`. Ours ([`app`]) is a few scripts that show pages in
+//! bare windows, without any of Firefox's interface. `:engine install gecko` downloads the
+//! official Firefox into the browser's own data folder for it ([`super::packages`]); one
+//! the user has installed is never touched.
+//!
+//! One helper process (`browser --gecko-host`, see [`host`]) runs it for all Gecko pages,
+//! and the browser places each page's window in its pane like any engine helper's
+//! ([`crate::engines::remote`]).
+mod app;
 mod host;
-mod window;
+mod job;
+pub(crate) mod release;
 
 use std::{path::PathBuf, rc::Rc};
 
 use anyhow::Context;
 use browser_engine::{EngineView, Source, ViewIdentity};
 use tao::window::Window;
-use windows::{
-    core::{w, HSTRING, PCWSTR},
-    Win32::System::Registry::{
-        RegGetValueW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ,
-    },
-};
 
-use super::{remote, WebView2Options};
+use super::{packages, remote, WebView2Options};
 pub(crate) use host::run_if_helper;
 
 /// The argument that starts this executable as the Gecko helper.
@@ -28,47 +28,22 @@ const HOST_FLAG: &str = "--gecko-host";
 
 static SPEC: remote::EngineSpec = remote::EngineSpec {
     id: "gecko",
-    stopped: "Firefox or its helper stopped",
+    stopped: "the Gecko engine process stopped",
     first_notice: Some("Gecko is for checking pages in Firefox's engine: no ad blocking"),
     // Diagnostics: BROWSER_GECKO_LOG names a file for everything the helper says.
     log_env: Some("BROWSER_GECKO_LOG"),
 };
 
-/// What to do when there's no Firefox.
-pub(crate) const NOT_INSTALLED: &str =
-    "Firefox isn't installed: get it from https://www.mozilla.org/firefox, then :engine gecko";
+/// What to do when it isn't there.
+const NOT_INSTALLED: &str = "Gecko isn't installed: :engine install gecko downloads it";
 
-/// The Firefox to run: `BROWSER_GECKO_FIREFOX` (a path), or the installed one.
-pub(crate) fn firefox() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("BROWSER_GECKO_FIREFOX") {
-        return Some(path.into());
+/// The Firefox to run: `BROWSER_GECKO_FIREFOX` (a path, for tests; the app is written into
+/// its folder), or the one `:engine install gecko` downloaded.
+fn firefox() -> Option<PathBuf> {
+    match std::env::var_os("BROWSER_GECKO_FIREFOX") {
+        Some(path) => Some(path.into()),
+        None => packages::installed_exe(&packages::GECKO),
     }
-    [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE]
-        .into_iter()
-        .filter_map(app_path)
-        .find(|exe| exe.is_file())
-}
-
-/// Where Firefox's installer registered `firefox.exe`.
-fn app_path(root: HKEY) -> Option<PathBuf> {
-    let key = w!(r"Software\Microsoft\Windows\CurrentVersion\App Paths\firefox.exe");
-    let mut text = [0u16; 1024];
-    let mut bytes = std::mem::size_of_val(&text) as u32;
-    let found = unsafe {
-        RegGetValueW(
-            root,
-            key,
-            PCWSTR::null(),
-            RRF_RT_REG_SZ,
-            None,
-            Some(text.as_mut_ptr().cast()),
-            Some(&mut bytes),
-        )
-    };
-    found.ok().ok()?;
-    let len = text.iter().position(|c| *c == 0)?;
-    let path = HSTRING::from_wide(&text[..len]).to_string_lossy();
-    Some(path.trim_matches('"').into())
 }
 
 fn spawn() -> anyhow::Result<remote::Process> {

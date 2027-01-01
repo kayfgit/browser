@@ -411,6 +411,8 @@ pub(crate) struct EnginesConfig {
     /// After an update, an installed Servo is fetched again for the new version.
     #[serde(default)]
     pub(crate) servo_follows_updates: Option<bool>,
+    /// The same for an installed Gecko, when the new version comes with a newer Firefox.
+    pub(crate) gecko_follows_updates: Option<bool>,
 }
 
 /// The `[tabs]` table. Unset fields take their [`SETTINGS`] default (all on).
@@ -591,9 +593,11 @@ settings! {
         "engines.trident" (engines.trident) false,
             "Trident (Internet Explorer 11's engine, for testing old sites) can open pages: :engine trident; also :engine install trident / remove trident";
         "engines.picker_on_launch" (engines.picker_on_launch) true,
-            "the engine picker (choose Servo / Trident) opens once on the first launch that has it; :engine pick opens it any time";
+            "the engine picker (choose Servo / Gecko / Trident) opens once on the first launch that has it; :engine pick opens it any time";
         "engines.servo_follows_updates" (engines.servo_follows_updates) true,
             "after the browser updates, an installed Servo is downloaded again for the new version (Servo only works with its own version; off: it stops working until :engine install servo)";
+        "engines.gecko_follows_updates" (engines.gecko_follows_updates) true,
+            "when the browser updates to a newer Firefox engine, an installed Gecko is downloaded again (off: it stays on the old one, without Firefox's security fixes)";
         "updates.whats_new_notice" (updates.whats_new_notice) true,
             "the first launch after an update says so in the bar and points at :news";
         "ai.wait_on_rate_limit" (ai.wait_on_rate_limit) true,

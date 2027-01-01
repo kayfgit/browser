@@ -87,11 +87,10 @@ base64 = "0.22"
 flate2 = "1"
 tar = "0.4"
 png = "0.18.1"
-# Talks WebDriver BiDi to Firefox over a local WebSocket (engines/gecko). Already in the
-# tree through Servo; no TLS, since it never leaves the PC.
-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 # Unpacking optional engine packages (`:engine install`); flate2 is already in the tree.
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
+# Unpacks Firefox's engine out of Mozilla's installer without running it (engines/gecko).
+sevenz-rust2 = { version = "0.30", default-features = false }
 
 [build-dependencies]
 # Pack the bundled extensions into the executable (see build.rs).

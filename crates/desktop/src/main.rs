@@ -153,7 +153,7 @@ fn main() -> Result<()> {
     if engines::trident::run_if_helper() {
         return Ok(());
     }
-    // And the Gecko helper, which drives Firefox (`engines::gecko`).
+    // And the Gecko helper, which runs Firefox's engine (`engines::gecko`).
     #[cfg(windows)]
     if engines::gecko::run_if_helper() {
         return Ok(());

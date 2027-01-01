@@ -78,7 +78,7 @@ pub(crate) const PROVIDERS: &[ProviderDescriptor] = &[
             page_messages: true,
         },
     },
-    // Needs Firefox; without one, opening a Gecko page says how to get it.
+    // Needs its package; without it, opening a Gecko page says how to get it.
     #[cfg(windows)]
     ProviderDescriptor {
         id: "gecko",
