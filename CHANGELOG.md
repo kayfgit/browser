@@ -2,6 +2,12 @@
 
 ## [0.20.2](https://github.com/kayfgit/browser/compare/v0.20.1...v0.20.2) (2027-01-01)
 
+**TL;DR**
+- Security update, worth installing: 28 known security problems in the libraries the browser is built from are fixed, including in the parts that handle secure connections and web addresses.
+- In normal tabs, web pages can no longer see or interfere with the browser's own helper scripts. The optional Servo and Internet Explorer engines keep the checks added in 0.20.1.
+- A crash or power cut while the browser is saving no longer damages your session, settings or saved pages.
+- The ad blocker's filter lists are up to date.
+
 
 ### Bug Fixes
 
