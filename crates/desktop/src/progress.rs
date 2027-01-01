@@ -75,6 +75,13 @@ impl Transfers {
         );
     }
 
+    /// Drop job `key`'s outcome: the user has acted on it, and the bar has newer things
+    /// to say. A running job stays.
+    pub(crate) fn dismiss(&mut self, key: &str) {
+        self.0
+            .retain(|k, e| *k != key || matches!(e, Entry::Running(_)));
+    }
+
     /// Drop outcomes that have been shown long enough. True if any went.
     pub(crate) fn expire(&mut self, now: Instant) -> bool {
         let before = self.0.len();
@@ -533,6 +540,18 @@ mod tests {
         assert!(!list.expire(now + RESULT_SHOWN - Duration::from_secs(1)));
         assert!(list.expire(now + RESULT_SHOWN));
         assert!(list.status().is_empty());
+    }
+
+    #[test]
+    fn only_an_outcome_can_be_dismissed() {
+        let mut list = Transfers::default();
+        list.update("servo", t(50, Some(100)));
+        list.done("webkit", "WebKit installed", true, Instant::now());
+        list.dismiss("servo");
+        assert_eq!(list.status().len(), 2, "a running download stays");
+        list.dismiss("webkit");
+        assert_eq!(list.status().len(), 1);
+        assert_eq!(list.status()[0].1, State::Running);
     }
 
     /// A tiny local file server for the split-download tests: serves `body` at any

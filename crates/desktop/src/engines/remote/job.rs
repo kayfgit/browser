@@ -1,4 +1,4 @@
-//! Ends Firefox with the helper, however the helper ends.
+//! Ends what a helper started with the helper, however the helper ends.
 use windows::{
     core::PCWSTR,
     Win32::{
@@ -18,13 +18,13 @@ use windows::{
     },
 };
 
-/// A job this process and everything it starts belong to, so Firefox ends with the
-/// helper however the helper ends. Keep it for the life of the process.
+/// A job this process and everything it starts belong to, so an engine's own processes
+/// end with the helper however the helper ends. Keep it for the life of the process.
 #[derive(Clone, Copy)]
-pub(super) struct Job(isize);
+pub(crate) struct Job(isize);
 
 impl Job {
-    pub(super) fn enter() -> anyhow::Result<Job> {
+    pub(crate) fn enter() -> anyhow::Result<Job> {
         unsafe {
             let job = CreateJobObjectW(None, PCWSTR::null())?;
             let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
@@ -40,9 +40,8 @@ impl Job {
         }
     }
 
-    /// End everything in the job but this process. Firefox is a launcher and a dozen processes,
-    /// so ending the one that was started isn't enough.
-    pub(super) fn end_others(self) {
+    /// The processes in the job, this one included.
+    pub(crate) fn pids(self) -> Vec<u32> {
         let mut list = ProcessList::default();
         let size = std::mem::size_of::<ProcessList>() as u32;
         unsafe {
@@ -53,8 +52,16 @@ impl Job {
                 size,
                 None,
             );
-            let count = (list.listed as usize).min(list.pids.len());
-            for pid in list.pids[..count].iter().map(|pid| *pid as u32) {
+        }
+        let count = (list.listed as usize).min(list.pids.len());
+        list.pids[..count].iter().map(|pid| *pid as u32).collect()
+    }
+
+    /// End everything in the job but this process. An engine is a dozen processes (and
+    /// Firefox a launcher besides), so ending the one that was started isn't enough.
+    pub(crate) fn end_others(self) {
+        unsafe {
+            for pid in self.pids() {
                 if pid == GetCurrentProcessId() {
                     continue;
                 }

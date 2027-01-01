@@ -11,252 +11,21 @@
 //! It uses a throwaway profile, and nothing shows on the screen: that no window ever does is
 //! one of the checks. Check the keyboard by hand, with two Gecko panes side by side: Windows
 //! gives it only to the program in front.
-use std::{
-    io::{BufRead, BufReader, Read, Write},
-    net::TcpListener,
-    path::{Path, PathBuf},
-    process::{Child, ChildStdin, Command as Process, Stdio},
-    sync::mpsc::{channel, Receiver},
-    time::{Duration, Instant},
+use std::time::Duration;
+
+use super::{
+    remote::protocol::{Command, Event, VERSION},
+    smoke::{resize, serve, Helper},
 };
 
-use super::remote::protocol::{decode, encode, Command, Envelope, Event, Surface, VERSION};
-
 /// A strict policy, so the check covers pages that forbid injected scripts.
-const POLICY: &str = "default-src 'none'; script-src 'nonce-t'; style-src 'unsafe-inline'";
+const HEADERS: &str = "Content-Security-Policy: default-src 'none'; script-src 'nonce-t'; style-src 'unsafe-inline'\r\n";
 const FIXTURE: &str = "<!doctype html><meta charset=utf-8><title>Smoke</title>\
 <script nonce=t>window.seen = [typeof window.__smoke, typeof window.__post, navigator.webdriver].join();</script>\
 <style>body{margin:0}#b,#l{position:absolute;left:20px;width:120px;height:40px}\
 #b{top:80px}#l{top:160px;background:#ccc}</style>\
 <button id=b name=__post>Test</button><a id=l target=_blank rel=noopener href='/popup'>popup</a>\
 <script nonce=t>b.onclick = e => { b.textContent = e.isTrusted ? 'trusted' : 'untrusted'; };</script>";
-
-struct Helper {
-    child: Child,
-    /// The browser's end of the pipe, until it goes away.
-    stdin: Option<ChildStdin>,
-    events: Receiver<Envelope<Event>>,
-    next_query: u64,
-}
-
-impl Helper {
-    fn start(exe: &Path, profile: &Path) -> Helper {
-        let mut child = Process::new(exe)
-            .arg("--gecko-host")
-            .env("BROWSER_GECKO_DATA_DIR", profile)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("starting the Gecko helper");
-        let stdin = child.stdin.take();
-        let stdout = child.stdout.take().unwrap();
-        let (tx, events) = channel();
-        std::thread::spawn(move || {
-            for line in BufReader::new(stdout).lines() {
-                let Ok(line) = line else { break };
-                eprintln!("helper> {line}");
-                if let Some(event) = decode::<Envelope<Event>>(&line) {
-                    if tx.send(event).is_err() {
-                        break;
-                    }
-                }
-            }
-        });
-        Helper {
-            child,
-            stdin,
-            events,
-            next_query: 1,
-        }
-    }
-
-    fn send(&mut self, view: Option<u64>, body: Command) {
-        let line = encode(&Envelope { view, body });
-        let stdin = self.stdin.as_mut().unwrap();
-        stdin.write_all(line.as_bytes()).unwrap();
-        stdin.flush().unwrap();
-    }
-
-    /// Wait for the first event `pick` accepts, skipping the rest.
-    fn wait<T>(&self, what: &str, mut pick: impl FnMut(&Envelope<Event>) -> Option<T>) -> T {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let event = self
-                .events
-                .recv_timeout(left)
-                .unwrap_or_else(|e| panic!("waiting for {what}: {e}"));
-            if let Event::NewWindow { url } = &event.body {
-                assert!(!url.starts_with("about:"), "not a page's own: {url}");
-            }
-            if let Some(found) = pick(&event) {
-                return found;
-            }
-        }
-    }
-
-    fn query(&mut self, view: u64, script: &str) -> Result<String, String> {
-        let id = self.next_query;
-        self.next_query += 1;
-        self.send(
-            Some(view),
-            Command::Query {
-                id,
-                script: script.into(),
-            },
-        );
-        self.wait(script, |e| match &e.body {
-            Event::Answer {
-                id: got,
-                value,
-                error,
-            } if *got == id => Some(value.clone().ok_or(error.clone().unwrap_or_default())),
-            _ => None,
-        })
-    }
-
-    /// Ask until `script` answers `want`.
-    fn until(&mut self, view: u64, script: &str, want: &str) {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let mut last = Err(String::new());
-        while Instant::now() < deadline {
-            last = self.query(view, script);
-            if last.as_deref() == Ok(want) {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        panic!("{script} never answered {want:?} (last: {last:?})");
-    }
-
-    fn open(&mut self, view: u64, url: &str) -> isize {
-        self.send(
-            Some(view),
-            Command::Open {
-                url: url.into(),
-                init: "window.__smoke = true; window.early = !document.documentElement;".into(),
-            },
-        );
-        let handle = self.wait("ready", |e| match &e.body {
-            Event::Ready {
-                surface: Surface::Window { handle },
-            } if e.view == Some(view) => Some(*handle as isize),
-            _ => None,
-        });
-        adopt(handle);
-        self.send(Some(view), Command::Show { visible: true });
-        self.until(view, "document.title", "Smoke");
-        handle
-    }
-
-    fn history(&self, view: u64, want: (bool, bool)) {
-        self.wait(&format!("history {want:?}"), |e| match e.body {
-            Event::History { back, forward } if e.view == Some(view) => {
-                ((back, forward) == want).then_some(())
-            }
-            _ => None,
-        });
-    }
-
-    fn ends(&mut self) {
-        let deadline = Instant::now() + Duration::from_secs(8);
-        while self.child.try_wait().unwrap().is_none() {
-            assert!(Instant::now() < deadline, "the helper didn't quit");
-            std::thread::sleep(Duration::from_millis(50));
-        }
-    }
-}
-
-impl Drop for Helper {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-    }
-}
-
-fn fixture() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/", listener.local_addr().unwrap());
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { break };
-            let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
-            let mut request = [0u8; 4096];
-            let _ = stream.read(&mut request);
-            let _ = write!(
-                stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Security-Policy: {POLICY}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{FIXTURE}",
-                FIXTURE.len()
-            );
-        }
-    });
-    url
-}
-
-/// The browser's window, which pages' windows go into: off the screen, on a thread that
-/// answers Windows as a real one does.
-fn pane() -> isize {
-    use std::sync::OnceLock;
-    use windows::{
-        core::w,
-        Win32::UI::WindowsAndMessaging::{
-            CreateWindowExW, DispatchMessageW, GetMessageW, MSG, WS_EX_NOACTIVATE,
-            WS_EX_TOOLWINDOW, WS_POPUP, WS_VISIBLE,
-        },
-    };
-    static PANE: OnceLock<isize> = OnceLock::new();
-    *PANE.get_or_init(|| {
-        let (made, window) = channel();
-        std::thread::spawn(move || unsafe {
-            let window = CreateWindowExW(
-                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
-                w!("Static"),
-                w!("pane"),
-                WS_POPUP | WS_VISIBLE,
-                -3000,
-                -3000,
-                1000,
-                800,
-                None,
-                None,
-                None,
-                None,
-            );
-            made.send(window.unwrap().0 as isize).unwrap();
-            let mut message = MSG::default();
-            while GetMessageW(&mut message, None, 0, 0).as_bool() {
-                DispatchMessageW(&message);
-            }
-        });
-        window.recv().unwrap()
-    })
-}
-
-/// Take a page's window as the browser does (`remote::client`).
-fn adopt(handle: isize) {
-    use windows::Win32::{
-        Foundation::HWND,
-        UI::WindowsAndMessaging::{
-            SetParent, SetWindowLongPtrW, ShowWindow, GWL_STYLE, SW_SHOWNA, WS_CHILD,
-        },
-    };
-    let hwnd = HWND(handle as *mut _);
-    unsafe {
-        SetWindowLongPtrW(hwnd, GWL_STYLE, WS_CHILD.0 as isize);
-        SetParent(hwnd, Some(HWND(pane() as *mut _))).unwrap();
-        let _ = ShowWindow(hwnd, SW_SHOWNA);
-    }
-    resize(handle, 800, 600);
-}
-
-/// Size a page's window as the browser does.
-fn resize(handle: isize, width: i32, height: i32) {
-    use windows::Win32::{
-        Foundation::HWND,
-        UI::WindowsAndMessaging::{SetWindowPos, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOZORDER},
-    };
-    let flags = SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_NOZORDER;
-    unsafe { SetWindowPos(HWND(handle as *mut _), None, 0, 0, width, height, flags).unwrap() };
-}
 
 /// Watches for Firefox windows a user would see: on the desktop instead of in a pane.
 struct Watch {
@@ -319,25 +88,13 @@ fn firefox_windows() -> Vec<String> {
     found
 }
 
-/// `browser.exe` of this build, next to the `deps` folder tests run from.
-fn browser_exe() -> PathBuf {
-    let test = std::env::current_exe().unwrap();
-    let exe = test
-        .ancestors()
-        .skip(1)
-        .map(|dir| dir.join("browser.exe"))
-        .find(|exe| exe.is_file());
-    exe.expect("browser.exe: run `cargo build -p browser` first")
-}
-
 #[test]
 #[ignore = "needs Gecko installed"]
 fn gecko_helper() {
-    let exe = browser_exe();
     let profile = std::env::temp_dir().join(format!("browser-gecko-smoke-{}", std::process::id()));
-    let url = fixture();
+    let url = serve(HEADERS, FIXTURE, |_| None);
     let watch = Watch::start();
-    let mut helper = Helper::start(&exe, &profile);
+    let mut helper = Helper::start("gecko", &profile);
     helper.wait("hello", |e| match &e.body {
         Event::Hello { protocol, engine } => {
             assert_eq!((*protocol, engine.as_str()), (VERSION, "gecko"));
@@ -347,7 +104,7 @@ fn gecko_helper() {
     });
 
     let first = helper.open(1, &url);
-    // Before the document has any element, so before any script of the page's.
+    // Before the document has any script, so before the page can do anything.
     assert_eq!(helper.query(1, "window.early").as_deref(), Ok("true"));
     // The page's first script saw none of its names, and no sign of being controlled.
     assert_eq!(
@@ -486,7 +243,7 @@ fn gecko_helper() {
     helper.send(None, Command::Quit);
     helper.ends();
     // The next helper gets the same profile, even right after the last one closed.
-    let mut again = Helper::start(&exe, &profile);
+    let mut again = Helper::start("gecko", &profile);
     again.open(1, &url);
     // The browser can also just disappear.
     again.stdin = None;

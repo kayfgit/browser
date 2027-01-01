@@ -20,7 +20,11 @@
 //!    `update-conpty.ps1`) the same way, for `bundled_conpty.rs`; its hash goes into
 //!    `BUNDLED_CONPTY_HASH` and names the folder it unpacks into.
 //!
-//! 4. Read the versions of the libraries `:version` names (wry, tao) from the
+//! 4. Compile the WebKit engine's part that runs inside WebKit's page processes
+//!    (`src/engines/webkit/bundle.rs`, which needs nothing but the standard library) into a
+//!    DLL, which `engines::webkit::host` embeds and puts beside the engine.
+//!
+//! 5. Read the versions of the libraries `:version` names (wry, tao) from the
 //!    workspace's `Cargo.lock` into `DEP_VERSION_WRY` / `DEP_VERSION_TAO`, so the page
 //!    can't fall behind an upgrade.
 
@@ -41,6 +45,7 @@ fn main() {
     }
     pack_extensions();
     pack_conpty();
+    compile_webkit_bundle();
     dependency_versions();
     println!("cargo:rerun-if-changed=build.rs");
 }
@@ -106,6 +111,38 @@ fn pack_conpty() {
         "cargo:rustc-env=BUNDLED_CONPTY_HASH={:016x}",
         hasher.finish()
     );
+}
+
+/// WebKit loads a library into its page processes, so this can't be part of the browser's
+/// own executable, and Cargo can't build a DLL for another crate to embed.
+fn compile_webkit_bundle() {
+    let source = "src/engines/webkit/bundle.rs";
+    println!("cargo:rerun-if-changed={source}");
+    let env = |name: &str| std::env::var(name).expect("set by Cargo");
+    let target = env("TARGET");
+    if !target.contains("windows") {
+        return;
+    }
+    let out = Path::new(&env("OUT_DIR")).join("webkit_bundle.dll");
+    let done = std::process::Command::new(env("RUSTC"))
+        .args(["--crate-type", "cdylib", "--crate-name", "webkit_bundle"])
+        .args(["--edition", "2021", "--target", &target])
+        // Small, and the same file for every build of the same source.
+        .args([
+            "-C",
+            "opt-level=s",
+            "-C",
+            "panic=abort",
+            "-C",
+            "strip=symbols",
+        ])
+        .args(["-C", "link-arg=/Brepro", "-C", "target-feature=+crt-static"])
+        .arg("-o")
+        .arg(&out)
+        .arg(source)
+        .status()
+        .expect("run rustc for the WebKit bundle");
+    assert!(done.success(), "compiling {source} failed");
 }
 
 /// `DEP_VERSION_WRY` / `DEP_VERSION_TAO` from the workspace `Cargo.lock` (`?` if the

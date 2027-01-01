@@ -158,6 +158,11 @@ fn main() -> Result<()> {
     if engines::gecko::run_if_helper() {
         return Ok(());
     }
+    // And the WebKit helper, with Safari's engine (`engines::webkit`).
+    #[cfg(windows)]
+    if engines::webkit::run_if_helper() {
+        return Ok(());
+    }
 
     // The diagnostic log, before anything that could crash (see `journal`). Its own
     // settings are read straight from the file: nothing else is set up yet.

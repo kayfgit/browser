@@ -183,7 +183,16 @@ impl App {
         let gecko = crate::engines::gecko::helper_pids();
         #[cfg(not(windows))]
         let gecko: Vec<u32> = Vec::new();
-        let engines = [("trident", trident), ("servo", servo), ("gecko", gecko)];
+        #[cfg(windows)]
+        let webkit = crate::engines::webkit::helper_pids();
+        #[cfg(not(windows))]
+        let webkit: Vec<u32> = Vec::new();
+        let engines = [
+            ("trident", trident),
+            ("servo", servo),
+            ("gecko", gecko),
+            ("webkit", webkit),
+        ];
         let name_of =
             |p: &procmon::ProcSample| -> String { engine_label(&p.name, p.pid, own, &engines) };
         let total_mem: u64 = sample.iter().map(|p| p.working_set).sum();
@@ -411,7 +420,7 @@ impl App {
 
 /// The `:res` name for a process: its exe name, plus which engine it serves when
 /// one of an engine's own — `(trident)` for a Trident helper, `(servo)` for a Servo
-/// content process, `(gecko)` for the Gecko helper and its `firefox.exe` — and `(+servo)` on
+/// content process, `(gecko)` for the Gecko helper and its `firefox.exe`, `(webkit)` for WebKit's — and `(+servo)` on
 /// the browser process itself while Servo's core is loaded in it.
 fn engine_label(name: &str, pid: u32, own: u32, engines: &[(&str, Vec<u32>)]) -> String {
     if pid == own {

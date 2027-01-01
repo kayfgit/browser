@@ -247,6 +247,8 @@ impl App {
                 self.refresh_visibility();
                 self.apply_active_zoom();
                 self.reclaim_shell_focus();
+                // "… installed" would push the engine's own notice off the bar.
+                self.transfers.dismiss(provider.id);
                 self.set_status(format!("using {} ({})", provider.id, provider.family));
             }
             Err(error) => self.set_error(format!("engine unchanged: {error:#}")),

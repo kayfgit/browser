@@ -17,8 +17,14 @@ pub(crate) mod servo_client;
 #[cfg(all(test, windows))]
 mod servo_smoke;
 mod shell;
+#[cfg(all(test, windows))]
+mod smoke;
 #[cfg(windows)]
 pub(crate) mod trident;
+#[cfg(windows)]
+pub(crate) mod webkit;
+#[cfg(all(test, windows))]
+mod webkit_smoke;
 pub(crate) use shell::unavailable_content;
 mod webview2;
 
@@ -91,6 +97,19 @@ pub(crate) const PROVIDERS: &[ProviderDescriptor] = &[
             page_messages: true,
         },
     },
+    // The same: without its package, a WebKit page says how to get it.
+    #[cfg(windows)]
+    ProviderDescriptor {
+        id: "webkit",
+        family: "webkit",
+        display_name: "WebKit (Safari)",
+        capabilities: Capabilities {
+            private: false,
+            disable_javascript: false,
+            document_scripts: true,
+            page_messages: true,
+        },
+    },
 ];
 
 pub(crate) fn resolve(
@@ -119,6 +138,8 @@ pub(crate) fn build(
         "trident" => trident::build(parent, opts, identity).map_err(|e| format!("{e:#}")),
         #[cfg(windows)]
         "gecko" => gecko::build(parent, opts, identity).map_err(|e| format!("{e:#}")),
+        #[cfg(windows)]
+        "webkit" => webkit::build(parent, opts, identity).map_err(|e| format!("{e:#}")),
         _ => Err(format!("no factory for {}", provider.id)),
     })
     .map_err(anyhow::Error::msg)

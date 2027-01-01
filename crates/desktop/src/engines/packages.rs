@@ -12,12 +12,15 @@
 //! `:engine install gecko` fetches the official Firefox from Mozilla instead, the release
 //! this browser was tested with (`gecko::release`), and keeps it up to date the same way.
 //!
+//! `:engine install webkit` fetches the Windows build of WebKit that Microsoft's Playwright
+//! publishes (`webkit::release`), the same way.
+//!
 //! Trident needs no download (it's Windows' own Internet Explorer engine): installing
 //! or removing it flips the `engines.trident` setting.
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use super::gecko::release as firefox;
+use super::{gecko::release as firefox, webkit::release as webkit};
 use crate::{App, UserEvent};
 
 /// The platform the packages are built for (cargo-dist's naming).
@@ -29,7 +32,7 @@ const RELEASES: &str = "https://github.com/kayfgit/browser/releases/download";
 pub(crate) struct Package {
     pub(crate) id: &'static str,
     pub(crate) name: &'static str,
-    /// The helper executable inside the package.
+    /// The file inside the package that the engine starts from.
     pub(crate) exe: &'static str,
     /// About how big the download is, for the status line.
     pub(crate) download_mb: u32,
@@ -46,6 +49,8 @@ enum Source {
     Release,
     /// Mozilla's Firefox installer.
     Firefox,
+    /// Playwright's zip of WebKit.
+    WebKit,
 }
 
 pub(crate) const SERVO: Package = Package {
@@ -68,9 +73,19 @@ pub(crate) const GECKO: Package = Package {
     source: Source::Firefox,
 };
 
+pub(crate) const WEBKIT: Package = Package {
+    id: "webkit",
+    name: "WebKit",
+    exe: "WebKit2.dll",
+    download_mb: 65,
+    version: webkit::VERSION,
+    follows: "engines.webkit_follows_updates",
+    source: Source::WebKit,
+};
+
 /// The engines this build gets as packages.
 fn packages() -> Vec<&'static Package> {
-    let all: [&'static Package; 2] = [&SERVO, &GECKO];
+    let all: [&'static Package; 3] = [&SERVO, &GECKO, &WEBKIT];
     let built_in = |p: &&Package| cfg!(feature = "servo-engine") && p.id == SERVO.id;
     all.into_iter().filter(|p| !built_in(p)).collect()
 }
@@ -197,6 +212,10 @@ fn download_and_unpack(
             put_in_place(&dir, version, package.exe, &|to| {
                 firefox::unpack(&bytes, to)
             })
+        }
+        Source::WebKit => {
+            let bytes = checked(&webkit::url(feed().as_deref()), webkit::SHA256)?;
+            put_in_place(&dir, version, package.exe, &|to| unzip(&bytes, to))
         }
     }
 }
@@ -325,7 +344,7 @@ impl App {
             other => match package(other) {
                 Some(package) => self.install_package(package),
                 None => self.set_error(format!(
-                    "there's no engine called {other:?} to install (servo, trident, gecko)"
+                    "there's no engine called {other:?} to install (servo, gecko, webkit, trident)"
                 )),
             },
         }

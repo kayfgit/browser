@@ -10,8 +10,6 @@ use std::{
     fs::File,
     io::{BufRead, BufReader, Write},
     net::{TcpListener, TcpStream},
-    os::windows::fs::OpenOptionsExt,
-    path::{Path, PathBuf},
     process::{Child, Stdio},
     sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender},
     time::{Duration, Instant},
@@ -19,8 +17,12 @@ use std::{
 
 use anyhow::Context;
 
-use super::{app, job::Job};
-use crate::engines::remote::protocol::{self, Command, Envelope, Event, VERSION};
+use super::app;
+use crate::engines::remote::{
+    job::Job,
+    profile,
+    protocol::{self, Command, Envelope, Event, VERSION},
+};
 
 /// How long Firefox may take to start.
 const START_LIMIT: Duration = Duration::from_secs(40);
@@ -28,8 +30,6 @@ const START_LIMIT: Duration = Duration::from_secs(40);
 const CLOSE_LIMIT: Duration = Duration::from_millis(2500);
 /// How long the helper may outlive the browser, whatever it's doing.
 const QUIT_LIMIT: Duration = Duration::from_secs(5);
-/// How long to wait for the previous helper to let go of the profile.
-const PROFILE_LIMIT: Duration = Duration::from_secs(8);
 /// How long a program that connects has to say the secret.
 const SECRET_LIMIT: Duration = Duration::from_secs(2);
 
@@ -131,8 +131,9 @@ struct Firefox {
 
 fn start() -> anyhow::Result<Firefox> {
     let exe = super::firefox().context(super::NOT_INSTALLED)?;
-    let profile = profile_dir()?;
-    let lock = hold_profile(&profile)?;
+    // Cookies and sites' data, apart from the user's own Firefox.
+    let profile = profile::dir("gecko", "BROWSER_GECKO_DATA_DIR")?;
+    let lock = profile::hold(&profile, "Gecko")?;
     let ini = app::prepare(&exe)?;
     let listener = TcpListener::bind("127.0.0.1:0").context("a port for Firefox")?;
     let port = listener.local_addr()?.port();
@@ -267,36 +268,6 @@ fn relay(mut from: impl BufRead, limit: usize, each: &mut dyn FnMut(&[u8])) {
     }
 }
 
-/// Where Gecko's profile lives: cookies and sites' data, apart from the user's own
-/// Firefox. `BROWSER_GECKO_DATA_DIR` overrides it, for tests.
-fn profile_dir() -> anyhow::Result<PathBuf> {
-    if let Some(dir) = std::env::var_os("BROWSER_GECKO_DATA_DIR") {
-        return Ok(dir.into());
-    }
-    let data = crate::session::local_data_dir().context("no data folder")?;
-    Ok(data.join("gecko"))
-}
-
-/// Take hold of the profile: Firefox refuses to share one.
-fn hold_profile(dir: &Path) -> anyhow::Result<File> {
-    std::fs::create_dir_all(dir).context("creating the Gecko profile")?;
-    let until = Instant::now() + PROFILE_LIMIT;
-    loop {
-        // The previous helper holds it until its Firefox has closed.
-        let held = File::options()
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .share_mode(0)
-            .open(dir.join("browser.lock"));
-        match held {
-            Ok(file) => return Ok(file),
-            Err(_) if Instant::now() < until => std::thread::sleep(Duration::from_millis(50)),
-            Err(_) => anyhow::bail!("another browser window is using the Gecko profile"),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -336,21 +307,6 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let error = connection(&listener, "secret", &mut || Some("it stopped".into()));
         assert_eq!(error.unwrap_err().to_string(), "it stopped");
-    }
-
-    #[test]
-    fn a_profile_has_one_user_at_a_time() {
-        let dir = std::env::temp_dir().join(format!("browser-gecko-lock-{}", std::process::id()));
-        let held = hold_profile(&dir).unwrap();
-        let waiting = {
-            let dir = dir.clone();
-            std::thread::spawn(move || hold_profile(&dir).is_ok())
-        };
-        std::thread::sleep(Duration::from_millis(150));
-        assert!(!waiting.is_finished());
-        drop(held);
-        assert!(waiting.join().unwrap());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
