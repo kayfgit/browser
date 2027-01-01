@@ -542,3 +542,55 @@ that stay tied to the page that opened them (some "sign in with" windows).
 Diagnostics: `BROWSER_GECKO_LOG=<file>` records every line the helper sends (errors in the
 app are `{"log": …}` lines), `BROWSER_GECKO_FIREFOX=<firefox.exe>` picks another Firefox,
 whose folder must be writable, and `BROWSER_GECKO_DATA_DIR=<folder>` another profile.
+
+## WebKit (Safari)
+
+Apple stopped making Safari for Windows, but WebKit still builds there, and its C API
+(`WebKit2.dll`, `WKView`) puts a page into any program's window. So the helper loads the
+library and makes the windows itself; nothing is controlled remotely.
+
+- **Where WebKit comes from.** The project's own Windows builds are kept only for a few days.
+  Microsoft's Playwright publishes one with every release and keeps it. `:engine install
+  webkit` downloads the one named in `release.rs`, checks its SHA-256 and unpacks it into
+  `%LOCALAPPDATA%\browser\data\engines\webkit\<version>`. There's no published checksum, so
+  ours pins the file that was tested. `update-webkit.ps1` moves `release.rs` to a newer
+  build, and the update-webkit workflow runs it weekly.
+- **The helper** (`browser.exe --webkit-host`, `host.rs`) has one window per page, which the
+  browser takes into the pane, with WebKit's own inside it. WebKit starts its page, network
+  and graphics processes itself. All of them are in a job that ends them with the helper.
+- **Page scripts** run in a private world, like WebView2's. The C API only adds scripts to
+  the page's own, so WebKit loads a library of ours into every page process (its "injected
+  bundle", `bundle.rs`). It makes the world, provides `window.__post`, and runs `eval` and
+  `query`. `build.rs` compiles it, the browser carries it (`webkit_bundle.dll`), and the
+  helper writes it beside the engine under a name made from its contents.
+- **A page that goes to another site** gets a new process, and the library there asks for
+  the page's scripts, waiting for the answer (`init_for`): they have to be there before the
+  first document is. Messages to the library reach only the process a page is in now.
+- **What Safari's interface usually does** is ours to do: alerts, questions and sign-ins are
+  drawn in the pane (`dialog.rs`), since Windows' message boxes would freeze the whole
+  browser; files are chosen in Windows' own window (`files.rs`); a failed load gets an error
+  page. Downloads, location, camera, microphone and notifications are refused.
+- **Its own profile**, `%LOCALAPPDATA%\browser\data\webkit`, used by one browser at a time.
+- **Memory.** The smallest of WebKit's cache models, no processes kept ready: three pages
+  took 1.9 GB that way and up to 2.9 GB without.
+
+Gotchas:
+
+- **No sandbox.** WebKit has none on Windows: a page's process has all of the user's rights.
+  An AppContainer like Trident's is out, because WebKit's processes talk over named pipes
+  that it forbids. Running everything at low integrity works, except that its libcurl
+  then can't open Windows' certificate list (`CertOpenSystemStore` asks for more than
+  reading), so every HTTPS page is refused.
+- Callback tables (`WKPageUIClientV13` and the like) are C structs: a callback's place in
+  `host.rs` is its position in the header. Only new versions get new callbacks, at the end.
+- WebKit asks whether its window is active only when its top-level window tells it, and
+  that one belongs to the browser. `View::wake` makes it look again on `focus`.
+- `MediaSource` isn't compiled into the build; switching its preference on changes nothing.
+
+Not yet handled: a sandbox, ad blocking (WebKit has content blockers,
+`WKUserContentExtensionStoreCompile`), fullscreen, downloads, private and no-JavaScript
+tabs, and pop-ups that stay tied to the page that opened them.
+
+Diagnostics: `BROWSER_WEBKIT_LOG=<file>` records every line the helper sends,
+`BROWSER_WEBKIT_ENGINE=<folder>` picks another unpacked build, which must be writable, and
+`BROWSER_WEBKIT_DATA_DIR=<folder>` another profile.

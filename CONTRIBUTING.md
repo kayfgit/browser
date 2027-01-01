@@ -174,6 +174,22 @@ cargo test -p browser gecko_helper -- --ignored
 CI runs the same check. `update-firefox.ps1` moves to a newer Firefox release; a workflow
 runs it every week and opens a pull request.
 
+## The WebKit engine
+
+WebKit is a library the helper loads (`engines/webkit/host.rs`), so there's no engine to
+build either. Install it once with `:engine install webkit`. `engines/webkit/bundle.rs`
+runs inside WebKit's page processes: `build.rs` compiles it on its own into a DLL, so it
+can only use the standard library. After changing `engines/webkit/`, run its integration
+check, then click and type in two WebKit panes side by side:
+
+```powershell
+cargo build -p browser
+cargo test -p browser webkit_helper -- --ignored
+```
+
+CI runs the same check. `update-webkit.ps1` moves to the build of the latest Playwright
+release; a workflow runs it every week and opens a pull request.
+
 ## Installing your own build
 
 `pwsh -File install.ps1` builds an optimized release from your checkout and installs it
