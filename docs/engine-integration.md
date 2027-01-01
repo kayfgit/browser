@@ -360,6 +360,12 @@ were Servo's, not the shell's scripts: pages behaved the same with them removed.
   document "hidden" until its load event (servo#32687), so sites that defer rendering
   in background tabs wait; the shim reports the pane's real state, and the shell sends
   `visibilitychange` when a pane is hidden or shown.
+- **Objects in the console** (2027-01-01, also `compat.js`). Servo 0.6 writes a logged
+  object out as text together with everything inside it, many levels deep, whether or not
+  anyone reads the console. Vue's development build logs its component tree with each
+  warning, and browserscore.dev made Servo take 22 GB within a minute that way, which froze
+  Windows. The shim hands Servo `[Object]` instead. Web workers don't get user scripts, so
+  there only the memory ceiling (`engines/remote/memory.rs`) helps.
 - **Orphaned content processes.** After an abrupt exit (including the shutdown time
   limit), content processes kept running. Each one now also joins a kill-on-close job
   that only the browser holds, and the smoke runner fails if any outlives the browser.
