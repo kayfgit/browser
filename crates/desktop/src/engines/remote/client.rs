@@ -295,6 +295,9 @@ impl EngineView for View {
         self.0.place();
         Ok(())
     }
+    fn has_picture(&self) -> bool {
+        self.0.hwnd.get().is_some()
+    }
     fn zoom(&self, factor: f64) -> EngineResult {
         self.0.send(Command::Zoom {
             percent: (factor * 100.0).round() as i32,
@@ -449,6 +452,8 @@ pub(crate) fn on_event(app: &mut App, event: Event) {
         E::Hello { .. } | E::Processes { .. } | E::Answer { .. } => {}
         E::Ready { surface } => {
             state.adopt(surface);
+            // The shell stops drawing in the pane (`has_picture`).
+            send(UserEvent::Redraw);
             if let Some(notice) = helper.spec.first_notice {
                 if !NOTICED.with(|n| {
                     let mut n = n.borrow_mut();

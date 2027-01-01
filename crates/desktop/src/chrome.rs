@@ -550,7 +550,7 @@ pub(crate) fn paint_pane(
     }
 
     if matches!(t.content, crate::tabs::TabContent::Frozen { .. }) {
-        paint_frozen_pane(p, buf, wz, hz, rect);
+        paint_note(p, buf, wz, hz, rect, "frozen", FROZEN);
         return;
     }
     // A restored tab about to build its page (it loads as soon as it's shown): leave
@@ -579,10 +579,34 @@ pub(crate) fn paint_pane(
     );
 }
 
-/// Paint the placeholder for a web tab frozen by `:freeze`. The content band is
-/// already cleared to the theme bg by the caller, so this just centres a short note —
-/// the pane reads as deliberately paused instead of a blank gap.
-fn paint_frozen_pane(p: &Painter, buf: &mut [u32], wz: usize, hz: usize, rect: PaneRect) {
+/// Whether tab `t` is a web page that covers its pane, so the shell must not draw there.
+fn covers_pane(t: &Tab) -> bool {
+    t.webview().is_some_and(|page| page.has_picture())
+}
+
+/// The name of the engine tab `t` waits for, while that engine starts.
+fn starting_engine(t: &Tab) -> Option<&'static str> {
+    let page = t.webview().filter(|page| !page.has_picture())?;
+    crate::engines::resolve(&page.identity().provider, "")
+        .ok()
+        .map(|engine| engine.display_name)
+}
+
+/// How to undo `:freeze`, for [`paint_note`].
+const FROZEN: &str = ":unfreeze to resume this tab";
+
+/// Say in a web pane why it shows no page: a title and a dim line under it. The content
+/// band is already cleared to the theme's background by the caller, so the pane reads as
+/// deliberately empty instead of a blank gap.
+fn paint_note(
+    p: &Painter,
+    buf: &mut [u32],
+    wz: usize,
+    hz: usize,
+    rect: PaneRect,
+    title: &str,
+    detail: &str,
+) {
     const MARGIN: i32 = 8;
     let lh = p.line_height() as i32;
     let cy = rect.y + rect.h / 2;
@@ -603,8 +627,8 @@ fn paint_frozen_pane(p: &Painter, buf: &mut [u32], wz: usize, hz: usize, rect: P
             rect.y + rect.h,
         );
     };
-    centered(buf, cy - lh, "frozen", draw::AI);
-    centered(buf, cy + lh, ":unfreeze to resume this tab", draw::DIM);
+    centered(buf, cy - lh, title, draw::AI);
+    centered(buf, cy + lh, detail, draw::DIM);
 }
 
 #[cfg(test)]
@@ -655,6 +679,66 @@ mod pane_paint_tests {
             H,
         );
         buf
+    }
+
+    /// A page whose engine is still starting, until its picture is there.
+    struct Starting(browser_engine::ViewIdentity, bool);
+
+    impl browser_engine::EngineView for Starting {
+        fn identity(&self) -> &browser_engine::ViewIdentity {
+            &self.0
+        }
+        fn has_picture(&self) -> bool {
+            self.1
+        }
+        fn load_url(&self, _: &str) -> browser_engine::EngineResult {
+            Ok(())
+        }
+        fn reload(&self) -> browser_engine::EngineResult {
+            Ok(())
+        }
+        fn url(&self) -> browser_engine::EngineResult<String> {
+            Ok(String::new())
+        }
+        fn set_bounds(&self, _: browser_engine::RectPx) -> browser_engine::EngineResult {
+            Ok(())
+        }
+        fn set_visible(&self, _: bool) -> browser_engine::EngineResult {
+            Ok(())
+        }
+        fn zoom(&self, _: f64) -> browser_engine::EngineResult {
+            Ok(())
+        }
+        fn focus(&self) -> browser_engine::EngineResult {
+            Ok(())
+        }
+        fn focus_parent(&self) -> browser_engine::EngineResult {
+            Ok(())
+        }
+        fn evaluate_script(&self, _: &str) -> browser_engine::EngineResult {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_shell_draws_in_a_web_pane_until_the_page_has_a_picture() {
+        let tab = |picture| {
+            let identity = browser_engine::ViewIdentity {
+                id: browser_engine::ViewId::allocate(),
+                provider: "gecko".into(),
+                storage: browser_engine::StorageMode::Persistent,
+            };
+            let mut tab = Tab::blank();
+            let page = Box::new(Starting(identity, picture));
+            tab.content = TabContent::Web(page, Default::default());
+            tab
+        };
+        let starting = tab(false);
+        assert!(!covers_pane(&starting));
+        assert_eq!(starting_engine(&starting), Some("Gecko (Firefox)"));
+        let shown = tab(true);
+        assert!(covers_pane(&shown) && starting_engine(&shown).is_none());
+        assert!(!covers_pane(&Tab::blank()));
     }
 
     /// The pixels of text row `row`.
@@ -863,7 +947,7 @@ impl App {
         // pure single-web-tab case can take the cheap bars-only damage present.
         let any_native = panes
             .iter()
-            .any(|(t, _)| self.tabs.get(*t).is_some_and(|t| t.webview().is_none()));
+            .any(|(t, _)| self.tabs.get(*t).is_some_and(|t| !covers_pane(t)));
         let bar_h = self.bar_h() as usize;
         let tab_h = self.tab_bar_h() as usize;
         let side_w = self.sidebar_w() as usize;
@@ -1126,7 +1210,9 @@ impl App {
                         hz,
                     );
                 } else if self.frozen {
-                    paint_frozen_pane(p, &mut buf, wz, hz, *r);
+                    paint_note(p, &mut buf, wz, hz, *r, "frozen", FROZEN);
+                } else if let Some(engine) = starting_engine(&self.tabs[*t]) {
+                    paint_note(p, &mut buf, wz, hz, *r, "starting", engine);
                 }
             }
             for d in &dividers {
@@ -1159,7 +1245,7 @@ impl App {
             // its next frame. Present only chrome/native areas, preserving live
             // web pixels during typing, cursor blinks and loading-bar updates.
             let web_rects = panes.iter().filter_map(|(t, r)| {
-                if self.frozen || !self.tabs.get(*t).is_some_and(|tb| tb.webview().is_some()) {
+                if self.frozen || !self.tabs.get(*t).is_some_and(covers_pane) {
                     return None;
                 }
                 let inset = if is_split { FOCUS_BORDER } else { 0 };
