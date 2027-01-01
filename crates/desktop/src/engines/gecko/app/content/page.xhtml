@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<?xml-stylesheet href="chrome://global/skin/"?>
+<?xml-stylesheet href="chrome://host/content/page.css"?>
+<!-- One page of the browser's, the whole of its window. -->
+<window xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul" windowtype="host:page">
+  <script src="chrome://host/content/page.js"/>
+  <popupset id="mainPopupSet">
+    <tooltip id="tooltip"/>
+  </popupset>
+  <browser id="page" type="content" primary="true" remote="true" maychangeremoteness="true"
+           messagemanagergroup="browsers"/>
+  <box id="popups"/>
+</window>

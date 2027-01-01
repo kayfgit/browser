@@ -22,6 +22,10 @@ const CHOICES: &[Choice] = &[
         what: "Servo: an independent engine written in Rust. About a 50 MB download.",
     },
     Choice {
+        id: "gecko",
+        what: "Gecko: Firefox's engine. About a 95 MB download; you don't need Firefox.",
+    },
+    Choice {
         id: "trident",
         what: "Trident: Internet Explorer 11's engine, for old sites. Built into Windows.",
     },
@@ -76,11 +80,8 @@ impl App {
     fn engine_installed(&self, id: &str) -> bool {
         match id {
             "trident" => self.config.setting("engines.trident"),
-            "servo" => {
-                cfg!(feature = "servo-engine")
-                    || !super::packages::installed_versions(&super::packages::SERVO).is_empty()
-            }
-            _ => false,
+            "servo" if cfg!(feature = "servo-engine") => true,
+            _ => super::packages::is_installed(id),
         }
     }
 
@@ -162,7 +163,7 @@ mod tests {
     fn only_engine_rows_name_an_engine() {
         let text = lines(&[], &|_| false);
         let engines: Vec<_> = text.iter().filter_map(|l| engine_on(l)).collect();
-        assert_eq!(engines, vec!["servo", "trident"]);
+        assert_eq!(engines, vec!["servo", "gecko", "trident"]);
         assert_eq!(engine_on(APPLY), None);
     }
 

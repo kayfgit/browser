@@ -5,8 +5,9 @@
 //! `HINT_JS` and `SCROLL_JS` on demand.
 //!
 //! On WebView2 all but the pop-up guard run in a private world the page can't reach
-//! (`engines::webview2::world`). Servo and Trident have no such thing: there the scripts
-//! share the page's `window`, so what they post is only a claim (see `page_trust`).
+//! (`engines::webview2::world`), and so do Gecko's (`engines/gecko/app/content/frame.js`).
+//! Servo and Trident have no such thing: there the scripts share the page's `window`, so
+//! what they post is only a claim (see `page_trust`).
 //!
 //! They post to the shell with `window.__post(string)`, which each engine provides.
 

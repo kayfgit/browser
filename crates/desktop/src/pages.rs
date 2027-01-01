@@ -179,9 +179,13 @@ impl App {
         let servo = crate::engines::servo_client::helper_pids();
         #[cfg(not(windows))]
         let servo: Vec<u32> = Vec::new();
-        let name_of = |p: &procmon::ProcSample| -> String {
-            engine_label(&p.name, p.pid, own, &trident, &servo)
-        };
+        #[cfg(windows)]
+        let gecko = crate::engines::gecko::helper_pids();
+        #[cfg(not(windows))]
+        let gecko: Vec<u32> = Vec::new();
+        let engines = [("trident", trident), ("servo", servo), ("gecko", gecko)];
+        let name_of =
+            |p: &procmon::ProcSample| -> String { engine_label(&p.name, p.pid, own, &engines) };
         let total_mem: u64 = sample.iter().map(|p| p.working_set).sum();
         let (mut total_cpu, mut total_disk) = (0.0f64, 0.0f64);
         let mut rows = Vec::with_capacity(sample.len());
@@ -406,19 +410,16 @@ impl App {
 }
 
 /// The `:res` name for a process: its exe name, plus which engine it serves when
-/// it's a copy of this executable — `(trident)` for a Trident helper, `(servo)` for
-/// a Servo content process — and `(+servo)` on the browser process itself while
-/// Servo's core is loaded in it.
-fn engine_label(name: &str, pid: u32, own: u32, trident: &[u32], servo: &[u32]) -> String {
+/// one of an engine's own — `(trident)` for a Trident helper, `(servo)` for a Servo
+/// content process, `(gecko)` for the Gecko helper and its `firefox.exe` — and `(+servo)` on
+/// the browser process itself while Servo's core is loaded in it.
+fn engine_label(name: &str, pid: u32, own: u32, engines: &[(&str, Vec<u32>)]) -> String {
     if pid == own {
         return name.to_string();
     }
-    if trident.contains(&pid) {
-        format!("{name} (trident)")
-    } else if servo.contains(&pid) {
-        format!("{name} (servo)")
-    } else {
-        name.to_string()
+    match engines.iter().find(|(_, pids)| pids.contains(&pid)) {
+        Some((engine, _)) => format!("{name} ({engine})"),
+        None => name.to_string(),
     }
 }
 
@@ -1238,8 +1239,8 @@ mod tests {
 
     #[test]
     fn res_names_each_engines_processes_from_its_own_list() {
-        let (own, trident, servo) = (10, [20], [30]);
-        let label = |pid| engine_label("browser.exe", pid, own, &trident, &servo);
+        let engines = [("trident", vec![20]), ("servo", vec![30])];
+        let label = |pid| engine_label("browser.exe", pid, 10, &engines);
         assert_eq!(label(20), "browser.exe (trident)");
         assert_eq!(label(30), "browser.exe (servo)");
         assert_eq!(label(10), "browser.exe");

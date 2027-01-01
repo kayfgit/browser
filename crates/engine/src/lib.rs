@@ -173,6 +173,11 @@ pub trait EngineView {
     fn url(&self) -> EngineResult<String>;
     fn set_bounds(&self, rect: RectPx) -> EngineResult;
     fn set_visible(&self, visible: bool) -> EngineResult;
+    /// Whether the page covers its bounds. An engine that's still starting has nothing to
+    /// show; until this is true the shell draws there itself.
+    fn has_picture(&self) -> bool {
+        true
+    }
     fn zoom(&self, factor: f64) -> EngineResult;
     fn focus(&self) -> EngineResult;
     fn focus_parent(&self) -> EngineResult;

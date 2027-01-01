@@ -87,7 +87,7 @@ impl App {
         }
         lines.extend([
             String::new(),
-            "Only providers listed above can be selected. Gecko is not installed.".into(),
+            "Only providers listed above can be selected.".into(),
             ":engine pick chooses the optional engines; :engine install <name> / :engine remove <name> adds or removes one."
                 .into(),
             ":engine blink selects the installed Blink provider (currently webview2).".into(),

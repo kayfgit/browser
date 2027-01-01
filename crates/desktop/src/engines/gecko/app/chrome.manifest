@@ -1,0 +1,11 @@
+content host content/
+
+# Firefox's own interface isn't loaded, but pages it shows for it (certificate errors, dangerous
+# sites, sign-ins) take their name, texts and looks from it.
+resource firefox-interface jar:../browser/omni.ja!/
+content branding jar:../browser/omni.ja!/chrome/browser/content/branding/ contentaccessible=yes
+content browser jar:../browser/omni.ja!/chrome/browser/content/browser/ contentaccessible=yes
+skin browser classic/1.0 jar:../browser/omni.ja!/chrome/browser/skin/classic/browser/
+locale branding en-US jar:../browser/omni.ja!/chrome/en-US/locale/branding/
+locale browser en-US jar:../browser/omni.ja!/chrome/en-US/locale/browser/
+override chrome://global/locale/appstrings.properties chrome://browser/locale/appstrings.properties

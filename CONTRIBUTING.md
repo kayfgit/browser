@@ -158,6 +158,22 @@ without rebuilding.
 
 See [docs/engine-integration.md](docs/engine-integration.md) for the engine design.
 
+## The Gecko engine
+
+Gecko is our own small app (`engines/gecko/app/`, JavaScript) on the official Firefox, so
+there's no engine to build. Install it once with `:engine install gecko`. After changing
+`engines/gecko/`, run its integration check, which drives a real one with a throwaway
+profile and shows nothing on the screen, then click and type in two Gecko panes side by
+side:
+
+```powershell
+cargo build -p browser
+cargo test -p browser gecko_helper -- --ignored
+```
+
+CI runs the same check. `update-firefox.ps1` moves to a newer Firefox release; a workflow
+runs it every week and opens a pull request.
+
 ## Installing your own build
 
 `pwsh -File install.ps1` builds an optimized release from your checkout and installs it

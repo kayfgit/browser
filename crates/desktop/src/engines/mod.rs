@@ -1,6 +1,10 @@
 //! Adapter entry points. The shell only stores browser_engine trait objects.
 mod events;
 #[cfg(windows)]
+pub(crate) mod gecko;
+#[cfg(all(test, windows))]
+mod gecko_smoke;
+#[cfg(windows)]
 pub(crate) mod packages;
 #[cfg(windows)]
 pub(crate) mod picker;
@@ -74,6 +78,19 @@ pub(crate) const PROVIDERS: &[ProviderDescriptor] = &[
             page_messages: true,
         },
     },
+    // Needs its package; without it, opening a Gecko page says how to get it.
+    #[cfg(windows)]
+    ProviderDescriptor {
+        id: "gecko",
+        family: "gecko",
+        display_name: "Gecko (Firefox)",
+        capabilities: Capabilities {
+            private: false,
+            disable_javascript: false,
+            document_scripts: true,
+            page_messages: true,
+        },
+    },
 ];
 
 pub(crate) fn resolve(
@@ -100,6 +117,8 @@ pub(crate) fn build(
         "servo" => servo_client::build(parent, opts, identity).map_err(|e| format!("{e:#}")),
         #[cfg(windows)]
         "trident" => trident::build(parent, opts, identity).map_err(|e| format!("{e:#}")),
+        #[cfg(windows)]
+        "gecko" => gecko::build(parent, opts, identity).map_err(|e| format!("{e:#}")),
         _ => Err(format!("no factory for {}", provider.id)),
     })
     .map_err(anyhow::Error::msg)
