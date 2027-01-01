@@ -720,7 +720,7 @@ The other three are optional:
 - **Trident**, Internet Explorer 11's engine for testing old sites, is built into
   Windows, so there's nothing to download. It's off until you switch it on.
 - **Gecko**, Firefox's engine, is a separate download of about 95 MB from Mozilla (about
-  300 MB once unpacked). You don't need Firefox.
+  360 MB once unpacked). You don't need Firefox.
 
 - The first time you start a browser that has it, a short page asks which of
   Servo, Gecko and Trident you want, all unticked: Enter ticks or unticks a row, and Enter on *Apply*
