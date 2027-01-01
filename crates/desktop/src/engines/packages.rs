@@ -236,9 +236,13 @@ impl App {
                 ));
                 spawn_install(&SERVO, current_version().to_string(), true, self);
             }
+            "gecko" if super::gecko::firefox().is_some() => {
+                self.set_status("Gecko uses the Firefox on this PC: :engine gecko opens a page");
+            }
+            "gecko" => self.set_error(super::gecko::NOT_INSTALLED),
             "webview2" => self.set_status("WebView2 comes with Windows; nothing to install"),
             other => self.set_error(format!(
-                "there's no engine called {other:?} to install (servo, trident)"
+                "there's no engine called {other:?} to install (servo, trident, gecko)"
             )),
         }
     }
@@ -280,6 +284,7 @@ impl App {
                     Err(e) => self.set_error(format!("couldn't remove Servo: {e}")),
                 }
             }
+            "gecko" => self.set_status("Gecko is your Firefox; there's nothing to remove here"),
             "webview2" => self.set_error("WebView2 is the built-in engine; it can't be removed"),
             other => self.set_error(format!("there's no engine called {other:?} to remove")),
         }
@@ -303,6 +308,10 @@ impl App {
                     ),
                 },
             ),
+            "gecko" => Some(match super::gecko::firefox() {
+                Some(exe) => format!("uses the Firefox at {}", exe.display()),
+                None => super::gecko::NOT_INSTALLED.into(),
+            }),
             _ => None,
         }
     }

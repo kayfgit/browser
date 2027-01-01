@@ -473,3 +473,54 @@ Gotchas, for the next engine:
 Diagnostics: `BROWSER_TRIDENT_LOG=<file>` records every line the helpers send, and
 `BROWSER_TRIDENT_PROBE=<js>` adds a script to every page (report with
 `__post('dbg:...')`).
+
+## Gecko (Firefox)
+
+`engines/gecko/` shows pages in the Firefox the user has installed. Mozilla has no desktop
+embedding API, so a helper (`browser.exe --gecko-host`, `host.rs`) starts a Firefox of its
+own and drives it over [WebDriver BiDi](https://w3c.github.io/webdriver-bidi/)
+(`bidi.rs`), the protocol test tools use. It needs no patched build and no download.
+
+- **One Firefox for every page.** A Firefox costs hundreds of megabytes, so all Gecko
+  pages of a browser share one. Each page is a Firefox window of its own, which the
+  browser places in the pane with `SetParent`. `window.rs` keeps new ones off the screen
+  until then. If Firefox stops, every Gecko page gets the crash page, and `:reload` starts
+  a new one; a crashed content process takes down only its own page.
+- **Its own profile**, `%LOCALAPPDATA%\browser\data\gecko`, never the user's. `user.js` and
+  `userChrome.css` are written there at every start: they hide Firefox's own interface and
+  turn off its first-run pages. Two browsers can't share the profile, so the second one's
+  helper gives up with a message.
+- **Page scripts** are BiDi preload scripts, which run before the page's own and under any
+  Content-Security-Policy. `window.__post` is a BiDi channel. They share the page's
+  `window`, as in Servo and Trident.
+- **The chrome context.** BiDi has nothing for a window's handle, zoom, hiding a page,
+  history state or focus, so the helper runs a few fixed scripts in Firefox's own interface
+  (`HANDLE`, `WATCH`, `FOCUS`, …). Firefox allows that only when started with
+  `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`, which the helper sets for its own Firefox alone.
+- **Security.** Firefox keeps its own sandbox and Safe Browsing. BiDi listens on a random
+  port of 127.0.0.1, takes one session, and refuses connections from web pages. Another
+  program of the same user that got there first could control this Firefox, but such a
+  program can already read the profile.
+- **Lifetime.** The helper and its Firefox are in a job that ends them with the browser.
+
+Gotchas:
+
+- Going back to a page Firefox kept in memory sends no BiDi load events, runs no preload
+  script and leaves the page's channel dead. `WATCH` listens to the window's progress
+  instead, as Firefox's toolbar does, and the helper links `window.__post` again on every
+  load.
+- Windows tells only top-level windows that they're active, so a Firefox window inside a
+  pane got keys but no caret, no drop-down lists and `document.hasFocus()` false.
+  `focusmanager.testmode` makes Firefox take `window.focus()` as the answer.
+- Firefox preloads `about:newtab` in a hidden tab of every window, which looks like a page
+  opening a tab. The preference is off, and `about:` addresses are never handed over.
+- Its windows have a minimum width, which covered the next pane in a narrow split.
+  `userChrome.css` removes it.
+
+Not yet handled: ad blocking, listing downloads (Firefox saves them itself), private and
+no-JavaScript tabs, and blank pop-ups a page fills in itself. Sites can see `navigator.webdriver`, so some show a
+captcha or refuse to sign in.
+
+Diagnostics: `BROWSER_GECKO_LOG=<file>` records every line the helper sends,
+`BROWSER_GECKO_FIREFOX=<firefox.exe>` picks another Firefox, and
+`BROWSER_GECKO_DATA_DIR=<folder>` another profile.

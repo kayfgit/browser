@@ -153,6 +153,11 @@ fn main() -> Result<()> {
     if engines::trident::run_if_helper() {
         return Ok(());
     }
+    // And the Gecko helper, which drives Firefox (`engines::gecko`).
+    #[cfg(windows)]
+    if engines::gecko::run_if_helper() {
+        return Ok(());
+    }
 
     // The diagnostic log, before anything that could crash (see `journal`). Its own
     // settings are read straight from the file: nothing else is set up yet.

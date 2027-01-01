@@ -1,16 +1,17 @@
 # The engine helper protocol
 
 **TL;DR**
-- Some of the browser's engines run as separate programs, called *helpers*. Trident runs this way today; Servo, WebKit and Gecko are planned.
+- Some of the browser's engines run as separate programs, called *helpers*. Servo, Trident and Gecko (Firefox) run this way; WebKit is planned.
 - The browser and a helper talk in plain text: one small JSON message per line, over the helper's standard input and output.
 - Any language can implement a helper. This page is everything one needs to know.
 - On Windows (and X11), a page reaches the browser as a window the browser places in its pane. Wayland doesn't allow that between programs, so the format leaves room for other ways.
 
 The browser's side lives in `crates/desktop/src/engines/remote/` (`protocol.rs` holds
-the message types, `client.rs` the rest). Two complete helpers: Trident's
-(`engines/trident/host.rs`, one sandboxed process per page) and Servo's
-(`engines/servo/host.rs`, one process for all pages); `engines/servo_smoke.rs` drives
-a helper over the protocol from a test.
+the message types, `client.rs` the rest). Three complete helpers: Trident's
+(`engines/trident/host.rs`, one sandboxed process per page), Servo's
+(`engines/servo/host.rs`, one process for all pages) and Gecko's
+(`engines/gecko/host.rs`, which drives a separate Firefox). `engines/servo_smoke.rs` and
+`engines/gecko_smoke.rs` drive a helper over the protocol from a test.
 
 ## The basics
 
@@ -90,7 +91,7 @@ browser → helper   {"view":1,"cmd":"close"}
 The page scripts need one thing from the helper: a `window.__post(string)` function in
 every top-level document that ends up as a `message` event. How it gets there is the
 helper's business. Trident wires it to `window.external`. Servo, which has no script
-callback, has the browser's bridge poll a queue.
+callback, has the browser's bridge poll a queue. Gecko uses a WebDriver BiDi channel.
 
 ## Surfaces
 

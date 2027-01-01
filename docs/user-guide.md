@@ -19,7 +19,7 @@ and `:help <topic>` jumps to one (`:help theme`, `:help selection`, `:help bangs
 - [The `:ai` assistant](#the-ai-assistant)
 - [Updates](#updates)
 - [What's new](#whats-new)
-- [Engines: WebView2, Servo and Trident](#engines-webview2-servo-and-trident)
+- [Engines: WebView2, Servo, Trident and Gecko](#engines-webview2-servo-trident-and-gecko)
 
 ## The window
 
@@ -623,8 +623,8 @@ while you copy.
 
 Copies of `browser.exe` that run another engine's pages are labelled with it:
 `(servo)` for the Servo helper and its content processes, and `(trident)` for
-Trident's sandboxed helpers. Both engines run outside the browser process, so a crash
-in either takes down only its own pages.
+Trident's sandboxed helpers. `(gecko)` marks the Gecko helper and its Firefox. These
+engines run outside the browser process, so a crash in one takes down only its own pages.
 
 Task Manager files WebView2's processes under a separate "WebView2 Manager" group, so
 `:res` is the easiest place to see the true total.
@@ -709,18 +709,20 @@ only works for a copy installed with the installer; a copy built from source upd
 first; `f` follows a commit link. The first launch after an update says so in the
 status bar.
 
-## Engines: WebView2, Servo and Trident
+## Engines: WebView2, Servo, Trident and Gecko
 
-Web pages render in one of three engines. **WebView2** (Microsoft Edge's Chromium,
+Web pages render in one of four engines. **WebView2** (Microsoft Edge's Chromium,
 built into Windows) is the default and the only one that comes with the browser.
-The other two are optional:
+The other three are optional:
 - **[Servo](https://servo.org/)**, an independent engine written in Rust, is a separate
   download of about 50 MB.
 - **Trident**, Internet Explorer 11's engine for testing old sites, is built into
   Windows, so there's nothing to download. It's off until you switch it on.
+- **Gecko**, Firefox's engine, uses the Firefox you have installed. Without one, install
+  it from [firefox.com](https://www.firefox.com/).
 
-- The first time you start a browser that has it, a short page asks which of the
-  two you want, all unticked: Enter ticks or unticks a row, and Enter on *Apply*
+- The first time you start a browser that has it, a short page asks which of
+  Servo and Trident you want, all unticked: Enter ticks or unticks a row, and Enter on *Apply*
   installs the ticked ones (and removes unticked ones you had). `:engine pick` opens it
   again any time; the `engines.picker_on_launch` setting turns off the first-launch one.
 - `:engine install servo` downloads Servo for your version of the browser, checks it,
@@ -729,7 +731,7 @@ The other two are optional:
 - `:engine install trident` switches Trident on, and `:engine remove trident` off
   (the `engines.trident` setting).
 - `:engines` lists the engines and whether each is installed.
-- `:engine servo` (or `:engine trident`) reopens the current page in that engine;
+- `:engine servo` (or `:engine trident`, `:engine gecko`) reopens the current page in that engine;
   `:engine webview2` goes back.
 - `:engine default servo` makes new web tabs open in Servo.
 
@@ -767,3 +769,18 @@ worked in Internet Explorer, not for everyday browsing. Its tabs are marked `[ie
 - **What doesn't:** there's no ad blocking, no private or no-JavaScript tabs and no
   downloads. Pages render in IE11 mode unless they ask for an older one.
 - **Sign-ins:** Trident keeps its own cookies, apart from the other engines.
+
+**Gecko** is for checking how a page looks and works in Firefox. It needs nothing switched
+on: with Firefox installed, `:engine gecko` works.
+- **Your Firefox stays as it is:** the browser starts a second one with a profile of its
+  own, so your tabs, bookmarks, add-ons and sign-ins aren't touched or used. The first
+  page shows Firefox's own welcome notice once.
+- **Memory:** all Gecko tabs share that one Firefox, which takes a few hundred megabytes
+  and closes after the last of them.
+- **Crashes:** a crashed page takes down only its tab. If that Firefox stops, all Gecko
+  tabs show what happened, and `:reload` starts it again.
+- **Downloads** go straight to Firefox's downloads folder. The browser says so, but
+  doesn't list them.
+- **What doesn't work:** there's no ad blocking, and no private or no-JavaScript tabs.
+  Sites can tell that Firefox is controlled by a program, so some ask for a captcha or
+  refuse to sign you in.

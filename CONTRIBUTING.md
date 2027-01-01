@@ -158,6 +158,17 @@ without rebuilding.
 
 See [docs/engine-integration.md](docs/engine-integration.md) for the engine design.
 
+## The Gecko engine
+
+Gecko needs Firefox installed, and nothing else to build. After changing `engines/gecko/`,
+run its integration check, which drives a real Firefox with a throwaway profile (its
+windows show for a few seconds), then click and type in two Gecko panes side by side:
+
+```powershell
+cargo build -p browser
+cargo test -p browser gecko_helper -- --ignored
+```
+
 ## Installing your own build
 
 `pwsh -File install.ps1` builds an optimized release from your checkout and installs it
