@@ -413,6 +413,8 @@ pub(crate) struct EnginesConfig {
     pub(crate) servo_follows_updates: Option<bool>,
     /// The same for an installed Gecko, when the new version comes with a newer Firefox.
     pub(crate) gecko_follows_updates: Option<bool>,
+    /// The same for an installed WebKit.
+    pub(crate) webkit_follows_updates: Option<bool>,
     /// How much of the computer's memory one engine helper may use.
     #[serde(default)]
     pub(crate) memory_percent: Option<u32>,
@@ -596,11 +598,13 @@ settings! {
         "engines.trident" (engines.trident) false,
             "Trident (Internet Explorer 11's engine, for testing old sites) can open pages: :engine trident; also :engine install trident / remove trident";
         "engines.picker_on_launch" (engines.picker_on_launch) true,
-            "the engine picker (choose Servo / Gecko / Trident) opens once on the first launch that has it; :engine pick opens it any time";
+            "the engine picker (choose Servo / Gecko / WebKit / Trident) opens once on the first launch that has it; :engine pick opens it any time";
         "engines.servo_follows_updates" (engines.servo_follows_updates) true,
             "after the browser updates, an installed Servo is downloaded again for the new version (Servo only works with its own version; off: it stops working until :engine install servo)";
         "engines.gecko_follows_updates" (engines.gecko_follows_updates) true,
             "when the browser updates to a newer Firefox engine, an installed Gecko is downloaded again (off: it stays on the old one, without Firefox's security fixes)";
+        "engines.webkit_follows_updates" (engines.webkit_follows_updates) true,
+            "when the browser updates to a newer WebKit, an installed one is downloaded again (off: it stays on the old one, without WebKit's security fixes)";
         "updates.whats_new_notice" (updates.whats_new_notice) true,
             "the first launch after an update says so in the bar and points at :news";
         "ai.wait_on_rate_limit" (ai.wait_on_rate_limit) true,
@@ -706,7 +710,7 @@ settings! {
         "term.blink_stop_after" (term.blink_stop_after) 5 [0, 3600] "seconds",
             "the terminal cursor stops blinking after this long without typing or output; 0: it never stops";
         "engines.memory_percent" (engines.memory_percent) 50 [0, 1000] "percent",
-            "how much of the computer's memory Servo, Gecko or a Trident page may each take; one that wants more is stopped, so a runaway page can't freeze Windows; 0: no limit (applies when the engine next starts)";
+            "how much of the computer's memory Servo, Gecko, WebKit or a Trident page may each take; one that wants more is stopped, so a runaway page can't freeze Windows; 0: no limit (applies when the engine next starts)";
         "network.connections" (network.connections) 6 [1, 32] "connections",
             "how many connections an update or engine download uses at once (network.parallel_downloads)";
         "updates.check_hours" (updates.check_hours) 6 [1, 720] "hours",

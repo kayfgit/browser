@@ -26,6 +26,10 @@ const CHOICES: &[Choice] = &[
         what: "Gecko: Firefox's engine. About a 95 MB download; you don't need Firefox.",
     },
     Choice {
+        id: "webkit",
+        what: "WebKit: Safari's engine, for testing: no sandbox. About a 65 MB download.",
+    },
+    Choice {
         id: "trident",
         what: "Trident: Internet Explorer 11's engine, for old sites. Built into Windows.",
     },
@@ -163,7 +167,7 @@ mod tests {
     fn only_engine_rows_name_an_engine() {
         let text = lines(&[], &|_| false);
         let engines: Vec<_> = text.iter().filter_map(|l| engine_on(l)).collect();
-        assert_eq!(engines, vec!["servo", "gecko", "trident"]);
+        assert_eq!(engines, vec!["servo", "gecko", "webkit", "trident"]);
         assert_eq!(engine_on(APPLY), None);
     }
 

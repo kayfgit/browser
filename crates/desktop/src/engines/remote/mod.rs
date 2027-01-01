@@ -3,10 +3,12 @@
 //! `docs/engine-protocol.md`). A page's picture reaches its pane as a [`protocol::Surface`]:
 //! today a native window the browser makes a child of its own.
 //!
-//! Trident (one sandboxed helper per page) and Servo (one helper for all its pages) use
-//! it; future engines (WebKit, Gecko) are meant to join them (`docs/servo-out-of-process.md`).
+//! Every engine but WebView2 uses it: Trident with one sandboxed helper per page; Servo,
+//! Gecko and WebKit with one helper each for all their pages.
 mod client;
+pub(crate) mod job;
 mod memory;
+pub(crate) mod profile;
 pub(crate) mod protocol;
 
 pub(crate) use client::{
