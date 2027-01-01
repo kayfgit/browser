@@ -1,0 +1,77 @@
+# Keep the WebKit build that the WebKit engine runs on current: WebKit fixes security holes
+# all the time.
+#
+# Weekly (or on demand), run update-webkit.ps1. If the latest Playwright release has a newer
+# build, commit it on `webkit-update/<version>` and open a PR, closing any older one it
+# replaces. CI then runs the browser against that very build (ci.yml, job `webkit`). The
+# commit is a `fix:`, so release-please puts it in the next release, and installed browsers
+# fetch it after they update.
+#
+# The PR is opened the way update-ubol.yml does it; its comment explains the tokens.
+name: update WebKit
+
+on:
+  schedule:
+    - cron: "0 7 * * 4" # Thursdays, 07:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: update-webkit
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+
+      - name: Look up the latest build
+        shell: pwsh
+        run: ./update-webkit.ps1
+
+      - name: Open a PR if it changed
+        run: |
+          file=crates/desktop/src/engines/webkit/release.rs
+          if git diff --quiet -- "$file"; then
+            echo "WebKit is at the latest build already."
+            exit 0
+          fi
+          version=$(sed -n 's/.*const VERSION: &str = "\(.*\)";/\1/p' "$file")
+          branch="webkit-update/$version"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "$branch already exists; nothing to do."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -q -m "fix: update WebKit to $version" \
+            -m "Brings WebKit's latest security fixes (automated, update-webkit.yml)." -- "$file"
+          git push -q origin "$branch"
+
+          url=$(gh pr create --base main --head "$branch" \
+            --title "fix: update WebKit to $version" \
+            --body "Automated weekly bump of the WebKit build that the WebKit engine runs on to $version, the one the latest Playwright release uses. Playwright publishes no checksum, so the new one is that of the file its server had when this ran (\`update-webkit.ps1\`). The \`webkit\` check runs the browser against this build; if it fails, something in WebKit's C API that \`engines/webkit\` uses has changed.")
+          echo "Opened $url"
+
+          # Older bump PRs are superseded by this one.
+          gh pr list --state open --json number,headRefName \
+            --jq ".[] | select(.headRefName | startswith(\"webkit-update/\")) | select(.headRefName != \"$branch\") | .number" |
+            while read -r old; do
+              gh pr close "$old" --delete-branch --comment "Superseded by $url."
+            done
+
+          # A personal access token already started CI by opening the PR.
+          if [ -z "$HAS_PAT" ]; then
+            gh workflow run ci.yml --ref "$branch"
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+          HAS_PAT: ${{ secrets.RELEASE_PLEASE_TOKEN != '' && 'yes' || '' }}

@@ -84,6 +84,39 @@ jobs:
         env:
           BROWSER_GECKO_FIREFOX: ${{ runner.temp }}/gecko/firefox.exe
 
+  # WebKit, against the very build that `:engine install webkit` downloads.
+  webkit:
+    name: webkit (real WebKit)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: build
+        run: |
+          cargo build -p browser --locked
+          cargo test -p browser --locked --no-run
+
+      - name: download WebKit
+        shell: pwsh
+        run: |
+          $source = Get-Content crates/desktop/src/engines/webkit/release.rs -Raw
+          $null = $source -match 'const VERSION: &str = "[^"]+\.(\d+)"'
+          $url = "https://cdn.playwright.dev/builds/webkit/$($Matches[1])/webkit-win64.zip"
+          Invoke-WebRequest $url -OutFile "$env:RUNNER_TEMP/webkit.zip"
+          $null = $source -match 'const SHA256: &str = "([0-9a-f]+)"'
+          if ((Get-FileHash "$env:RUNNER_TEMP/webkit.zip").Hash -ne $Matches[1]) { throw 'wrong checksum' }
+          Expand-Archive "$env:RUNNER_TEMP/webkit.zip" "$env:RUNNER_TEMP/webkit"
+
+      - name: pages
+        run: cargo test -p browser --locked webkit_helper -- --ignored --nocapture
+        env:
+          BROWSER_WEBKIT_ENGINE: ${{ runner.temp }}/webkit
+
   servo:
     name: clippy, docs (with Servo)
     runs-on: windows-latest
