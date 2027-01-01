@@ -31,4 +31,29 @@
       get: function () { return !!window.__paneHidden; }
     });
   } catch (e) {}
+
+  // console.log of an object: Servo writes out the object and everything inside it, many
+  // levels deep. For the component trees that frameworks print with a warning (Vue on
+  // browserscore.dev) that text takes more memory than any computer has. Nobody reads
+  // the objects here, so Servo gets a short text in their place.
+  function printable(value) {
+    if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return value;
+    try {
+      if (Array.isArray(value)) return '[Array(' + value.length + ')]';
+      var kind = Object.prototype.toString.call(value).slice(8, -1);
+      if (kind !== 'Error' && kind !== 'DOMException') return '[' + kind + ']';
+      var text = String(value);
+      return typeof value.stack === 'string' ? text + '\n' + value.stack : text;
+    } catch (e) {
+      return '[object]';
+    }
+  }
+  ['log', 'warn', 'error', 'info', 'debug', 'trace', 'dir', 'dirxml', 'table', 'assert',
+    'group', 'groupCollapsed'].forEach(function (method) {
+    var print = window.console && console[method];
+    if (typeof print !== 'function') return;
+    console[method] = function () {
+      return print.apply(console, Array.prototype.map.call(arguments, printable));
+    };
+  });
 })();
