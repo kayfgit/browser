@@ -122,6 +122,15 @@ Launch **browser** from the Start Menu, or run `browser <url>` in a terminal.
 See [CONTRIBUTING.md](CONTRIBUTING.md). To find your way around the code, start with
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## Contributors
+
+Thank you to everyone who has helped build the browser:
+
+- [@TutsGita](https://github.com/TutsGita) brought Firefox's engine to it: the first
+  working version of Gecko in a pane ([#138](../../pull/138)), which today's is built on.
+
+Want to join them? [CONTRIBUTING.md](CONTRIBUTING.md) is the place to start.
+
 ## License
 
 Copyright (C) 2026 Kayf
