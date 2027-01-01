@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.21.0](https://github.com/kayfgit/browser/compare/v0.20.2...v0.21.0) (2027-01-01)
+
+
+### Features
+
+* add WebKit, Safari's engine ([a8d761f](https://github.com/kayfgit/browser/commit/a8d761f98bc95aa3f3df9df242e67cdccf239114))
+* run Gecko without installing Firefox ([#139](https://github.com/kayfgit/browser/issues/139)) ([97ac699](https://github.com/kayfgit/browser/commit/97ac699d2733e13f13f73508623b391216de92e0)), closes [#41](https://github.com/kayfgit/browser/issues/41)
+* show an engine's first-use notice as a warning ([f64467d](https://github.com/kayfgit/browser/commit/f64467d35082cb2296edb10a407aec6a655f287e))
+
+
+### Bug Fixes
+
+* keep a runaway engine from freezing Windows ([d9c2769](https://github.com/kayfgit/browser/commit/d9c27695e7116114dfd0d47af01647a5e7e1acf8))
+* stop Servo taking all memory on pages that log objects ([ccf3ad0](https://github.com/kayfgit/browser/commit/ccf3ad02dc6f1d1f01e91692fc92d628344fc7d1))
+
 ## [0.20.2](https://github.com/kayfgit/browser/compare/v0.20.1...v0.20.2) (2027-01-01)
 
 **TL;DR**
